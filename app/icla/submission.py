@@ -145,6 +145,14 @@ def _root() -> pathlib.Path:
     return config.get().base.state_dir_path / "icla"
 
 
+def kept_file(row: db.IclaSubmission, name: str) -> pathlib.Path | None:
+    """Where the file `name` of `row` is kept, or None unless the row names it: a request cannot reach
+    any other path under the state directory by choosing a name."""
+    if not row.folder or name not in row.files.split(","):
+        return None
+    return _root() / row.folder / name
+
+
 def _write(files: dict[str, bytes]) -> str:
     """The files, written into a folder of their own, and its name: a random one rather than the row's
     id, which SQLite gives again to a row added after the newest was deleted, or to a rebuilt database

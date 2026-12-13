@@ -19,6 +19,6 @@
 
 A new module is added here, or its routes do not exist."""
 
-from . import me
+from . import me, submissions
 
-__all__ = ["me"]
+__all__ = ["me", "submissions"]
