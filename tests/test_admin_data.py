@@ -50,6 +50,8 @@ async def test_a_table_not_listed_is_not_there(authenticated_client) -> None:
 PERSONAL = {
     "full_name", "family_first", "public_name", "postal_address", "country", "email", "apache_ids", "invitation",
     "typed_signature", "remote_address", "files", "folder",
+    # free text: the form takes it as typed where it matches no project it offers, so a person can write theirs
+    "notify_project",
 }  # fmt: skip
 
 
@@ -61,7 +63,7 @@ def test_no_personal_column_of_a_submission_is_browsable() -> None:
     assert columns - PERSONAL == set(BROWSABLE["iclasubmission"]), "a column neither personal nor shown: decide it"
 
 
-async def test_the_browser_shows_a_table_and_only_its_listed_columns(authenticated_client, monkeypatch) -> None:
+async def test_the_browser_shows_a_table_and_only_its_listed_columns(authenticated_client) -> None:
     admin = await authenticated_client("zed", roles="admin")
 
     page = await (await admin.get("/admin/data")).get_data(as_text=True)
@@ -70,18 +72,49 @@ async def test_the_browser_shows_a_table_and_only_its_listed_columns(authenticat
     assert re.findall(r'<th scope="col">(\w+)</th>', page) == list(BROWSABLE["iclasubmission"])
 
 
-@pytest.mark.parametrize("query", ["", "?page_size=0", "?page_size=2&offset=1", "?page_size=-1"])
-async def test_a_table_has_no_way_to_ask_for_another_column(authenticated_client, query) -> None:
+@pytest.mark.parametrize(
+    ("query", "status"), [("", 200), ("?page_size=2&offset=1", 200), ("?page_size=0", 400), ("?page_size=-1", 400)]
+)
+async def test_a_table_has_no_way_to_ask_for_another_column(authenticated_client, query, status) -> None:
     admin = await authenticated_client("zed", roles="admin")
-
     asking = f"/admin/data/iclasubmission{query}{'&' if query else '?'}columns=email,full_name"
 
     response = await admin.get(asking)
 
     page = await response.get_data(as_text=True)
-    # a request that names a column the table does not offer is refused, or answered with the columns it offers
-    assert re.findall(r'<th scope="col">(\w+)</th>', page) in ([], list(BROWSABLE["iclasubmission"]))
+    assert response.status_code == status
+    if status == 200:
+        assert re.findall(r'<th scope="col">(\w+)</th>', page) == list(BROWSABLE["iclasubmission"])
     assert not re.search(r"<t[dh][^>]*>\s*(email|full_name)\b", page)
+
+
+async def _keep(count: int) -> None:
+    from app import db
+
+    async with db.session() as session:
+        session.add_all(
+            db.IclaSubmission(full_name=f"Person {number}", postal_address="x", country="x", email="x", signing="typed")
+            for number in range(count)
+        )
+        await session.commit()
+
+
+def _ids(page: str) -> list[int]:
+    return [int(cell) for cell in re.findall(r"<tr>\s*<td>(\d+)</td>", page)]
+
+
+async def test_rows_are_newest_first_and_the_pages_follow_on_from_one_another(
+    running_app, authenticated_client
+) -> None:
+    await _keep(5)
+    admin = await authenticated_client("zed", roles="admin")
+
+    async def ids(query: str) -> list[int]:
+        return _ids(await (await admin.get(f"/admin/data/iclasubmission?{query}")).get_data(as_text=True))
+
+    assert await ids("page_size=2&offset=0") == [5, 4]
+    assert await ids("page_size=2&offset=2") == [3, 2]
+    assert await ids("page_size=2&offset=4") == [1]
 
 
 async def test_with_nothing_to_browse_the_page_says_why_and_not_that_there_are_no_tables(

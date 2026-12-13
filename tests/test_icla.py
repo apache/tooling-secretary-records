@@ -297,7 +297,8 @@ async def test_a_submission_in_the_admin_data_browser_shows_no_personal_field(
         "country": "Quuxland",
         "email": "zelda@quux.example",
         "apache_ids": ["zq1", "zq2"],
-        "notify_project": "arbustum",
+        # free text: the form takes the project as written where it matches none it offers
+        "notify_project": "Zelda Quuxington, zelda@quux.example, 9 Quux Lane",
         "invitation": "invitation-quux",
     }
     sent = await _submit(
@@ -310,8 +311,9 @@ async def test_a_submission_in_the_admin_data_browser_shows_no_personal_field(
 
     for personal in ("Zelda", "Quux", "zelda@", "zq1", "zq2", "invitation-quux", "Zeldaq", "127.0.0.1"):
         assert personal not in page, personal
-    for shown in ("typed", "arbustum", '<th scope="col">notify_project</th>'):
+    for shown in ("typed", '<th scope="col">signing</th>'):
         assert shown in page, shown
+    assert "notify_project" not in page, "what the submitter typed as a project is free text, and personal"
 
 
 # --- the review pass ---------------------------------------------------------------------------------------

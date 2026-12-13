@@ -10,9 +10,9 @@ and who holds each role.
 
 *Data browser*, below it in the sidebar, lists the tables an admin may see, and
 only their columns that hold no personal data. For the ICLA submissions that is
-when each arrived, how it was signed, the project to notify, and whether its mail
-went out or is on its way. It shows no name, address, email or signature of a
-submitter, and no admin reads those.
+when each arrived, how it was signed, and whether its mail went out or is on its
+way, newest first. It shows nothing a submitter wrote, typed or signed, and no
+admin reads those.
 
 ## Acting as a role, on a dev instance
 
