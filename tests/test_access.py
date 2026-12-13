@@ -22,10 +22,15 @@ from app import access
 from app.models.role import Role
 
 
-def _session(uid: str, *, committees: list[str] | None = None, is_root: bool = False, e2e_roles=None):
+def _session(uid: str, *, committees: list[str] | None = None, is_root: bool = False, e2e_roles=None, assumed=None):
     raw = {"uid": uid, "pmcs": committees or [], "isRoot": is_root}
+    metadata = {}
     if e2e_roles is not None:
-        raw["metadata"] = {access.E2E_ROLES_KEY: e2e_roles}
+        metadata[access.E2E_ROLES_KEY] = e2e_roles
+    if assumed is not None:
+        metadata[access.ASSUMED_ROLES_KEY] = assumed
+    if metadata:
+        raw["metadata"] = metadata
     return asfquart.session.ClientSession(raw)
 
 
@@ -74,3 +79,42 @@ def test_the_refusal_names_every_role_that_would_have_done():
 def test_require_role_wants_at_least_one_role():
     with pytest.raises(ValueError, match="at least one role"):
         access.require_role(to="do anything")
+
+
+def _dev_mode(on: bool) -> None:
+    from app import config
+
+    config.get().base.dev_mode = on
+
+
+def test_an_admin_in_dev_mode_holds_the_role_they_chose_beside_admin(app):
+    _dev_mode(True)
+    session = _session("zed", committees=["tooling"], assumed=["secretary"])
+
+    assert access.roles_of(session) == {Role.ADMIN, Role.SECRETARY}
+    assert access.assumed_roles_of(session) == {Role.SECRETARY}
+
+
+def test_a_choice_is_nothing_where_dev_mode_is_off(app):
+    _dev_mode(False)
+    session = _session("zed", committees=["tooling"], assumed=["secretary"])
+
+    assert access.roles_of(session) == {Role.ADMIN}
+    assert access.assumed_roles_of(session) == frozenset()
+
+
+@pytest.mark.parametrize("uid", ["ada", "zed"])
+def test_a_choice_is_nothing_to_somebody_who_is_not_an_admin(app, uid):
+    """A session that carries a choice from when its person was an admin: the admin is worked out each time."""
+    _dev_mode(True)
+    session = _session(uid, assumed=["secretarial_team"])
+
+    assert access.assumed_roles_of(session) == frozenset()
+    assert Role.SECRETARIAL_TEAM not in access.roles_of(session)
+
+
+@pytest.mark.parametrize("junk", ["secretary", None, 7, {"secretary": True}, ["director"], ["admin"], [None, 3], []])
+def test_a_choice_that_is_not_a_secretarial_role_is_ignored(app, junk):
+    _dev_mode(True)
+
+    assert access.roles_of(_session("zed", committees=["tooling"], assumed=junk)) == {Role.ADMIN}

@@ -38,7 +38,8 @@ class BaseConfig(pydantic.BaseModel):
 
     dev_mode: bool = False
     """Whether the instance runs in dev mode: a banner on every page says it is not connected to
-    production data."""
+    production data, and an admin can act as the Secretary, the Assistant Secretary or the secretarial team,
+    which means reading what the ICLA form was sent. Never set it where real submissions arrive."""
 
     csp_report_only: bool = False
     """Send the Content Security Policy as `Content-Security-Policy-Report-Only`, so the browser

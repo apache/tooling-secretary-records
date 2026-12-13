@@ -27,13 +27,12 @@ import ipaddress
 import json
 import re
 import time
-import urllib.parse
 from typing import Any, Final
 
 import pydantic
 import quart
 
-from app import config
+from app import access, config
 from app.icla import document, projects, submission
 from app.icla.fields import IclaFields, Signing, errors_of
 from app.icla.submission import Signed
@@ -66,16 +65,6 @@ def _address() -> str:
     except ValueError:
         return peer
     return str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ip.version == 6 else str(ip)
-
-
-def _cross_site() -> bool:
-    """Whether another site's page sent this: a form post needs no CORS, so a page anywhere could make its
-    visitors submit ICLAs, each a mail to the Secretary."""
-    site = quart.request.headers.get("Sec-Fetch-Site")
-    if site is not None:
-        return site not in ("same-origin", "none")
-    origin = quart.request.headers.get("Origin")
-    return origin is not None and urllib.parse.urlsplit(origin).netloc != quart.request.host
 
 
 def _take(key: str, limit: int) -> bool:
@@ -134,7 +123,7 @@ async def icla_projects() -> quart.Response:
 @CLIENT.route("/icla/document", methods=["POST"])
 async def icla_document() -> Any:
     """The ICLA filled in with the fields sent, to download and sign. Nothing is kept."""
-    if _cross_site():
+    if access.cross_site():
         return {"errors": {"form": "The ICLA is filled in from this site's own form"}}, 403
     if not _take(f"document {_address()}", _DOCUMENTS_PER_HOUR):
         return {"errors": {"form": "Too many downloads from here this hour: try again later"}}, 429
@@ -193,7 +182,7 @@ async def icla_submit() -> Any:
     """The ICLA, signed one of three ways (`Signing`): kept, and mailed to the Secretary. 400 says what is
     wrong by field; 403 a post from another site; 413 a body too large; 429 too many from one address
     within the hour, where a refused submission does not count."""
-    if _cross_site():
+    if access.cross_site():
         return {"errors": {"form": "The ICLA is sent from this site's own form"}}, 403
     if (quart.request.content_length or 0) > _MAX_BODY:
         return {"errors": {"form": "The files are larger than the form takes: 10 MB for the ICLA"}}, 413

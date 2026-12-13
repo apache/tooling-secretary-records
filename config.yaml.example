@@ -5,7 +5,8 @@
 base:
   state_dir: ./state                            # default: "./state"
   public_url: https://localhost                 # default: ""
-  # a banner on every page says the instance is not connected to production data
+  # a banner on every page says the instance is not connected to production data, and an admin can act as a
+  # secretarial role and read what the ICLA form was sent: never on an instance that holds real submissions
   dev_mode: true                                # default: false
   # send the Content Security Policy report-only, so it blocks nothing (a way back, not a default)
   csp_report_only: false                        # default: false

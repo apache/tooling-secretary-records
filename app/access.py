@@ -19,9 +19,11 @@
 
 Roles are worked out per request from the session and the configuration, and never stored on
 the session: a uid taken off the configured list loses the role on the next request rather than
-when the cookie expires. The one exception is the end-to-end harness, whose test login names the
-roles it wants (see `e2e_login` in app/client/routes.py) - honoured only while SR_E2E is set,
-which no deployed instance sets.
+when the cookie expires. There are two exceptions, and each stores a choice, never a grant. The
+end-to-end harness's test login names the roles it wants (see `e2e_login` in app/client/routes.py),
+honoured only while SR_E2E is set, which no deployed instance sets. And an admin on an instance in
+dev mode may choose to act as a secretarial role, to test what that role sees (`assumed_roles_of`):
+the choice is kept on the session, and honoured only while the person is still an admin.
 """
 
 from __future__ import annotations
@@ -29,7 +31,8 @@ from __future__ import annotations
 import dataclasses
 import functools
 import os
-from typing import TYPE_CHECKING, Any
+import urllib.parse
+from typing import TYPE_CHECKING, Any, Final
 
 import asfquart.session
 import quart
@@ -45,6 +48,17 @@ if TYPE_CHECKING:
 E2E_ROLES_KEY = "e2e_roles"
 """Where the test login keeps the roles it was asked for, in the session's metadata."""
 
+ASSUMED_ROLES_KEY = "assumed_roles"
+"""Where an admin in dev mode keeps the role they chose to act as, in the session's metadata."""
+
+ASSUMABLE: Final[dict[Role, str]] = {
+    Role.SECRETARY: "Secretary",
+    Role.ASSISTANT_SECRETARY: "Assistant Secretary",
+    Role.SECRETARIAL_TEAM: "Secretarial team",
+}
+"""The roles an admin may act as in dev mode, and what each is called. Never Admin itself: the admin stays one,
+so that what an admin is refused stays true to test."""
+
 
 def e2e_enabled() -> bool:
     """Whether the dev-only routes and the roles the test login grants are live."""
@@ -56,6 +70,8 @@ class User:
     uid: str
     fullname: str
     roles: frozenset[Role]
+    assumed: frozenset[Role] = frozenset()
+    """The roles in `roles` that this admin chose to act as, in dev mode, and does not hold."""
 
     def has_role(self, role: Role) -> bool:
         return role in self.roles
@@ -70,6 +86,28 @@ class User:
 
 
 def roles_of(client_session: asfquart.session.ClientSession) -> frozenset[Role]:
+    """What the person holds on this request: their own roles, and those an admin in dev mode acts as."""
+    held = _held_roles_of(client_session)
+    return held | assumed_roles_of(client_session, held)
+
+
+def assumed_roles_of(
+    client_session: asfquart.session.ClientSession, held: frozenset[Role] | None = None
+) -> frozenset[Role]:
+    """The roles an admin chose to act as, or none. Only on an instance in dev mode, whose banner says it holds
+    no production data, and only for somebody who is an admin on this request: a choice outlives the cookie's
+    admin only until the next request. A name that is not an assumable role is ignored."""
+    if not config.get().base.dev_mode:
+        return frozenset()
+    if Role.ADMIN not in (_held_roles_of(client_session) if held is None else held):
+        return frozenset()
+    chosen = (client_session.metadata or {}).get(ASSUMED_ROLES_KEY, [])
+    if not isinstance(chosen, list):
+        return frozenset()
+    return frozenset(role for role in ASSUMABLE if str(role) in chosen)
+
+
+def _held_roles_of(client_session: asfquart.session.ClientSession) -> frozenset[Role]:
     uid = str(client_session.uid)
     configured = config.get().roles
     roles: set[Role] = set()
@@ -110,6 +148,7 @@ async def current_user() -> User | None:
         uid=str(client_session.uid),
         fullname=str(client_session.fullname or client_session.uid),
         roles=roles_of(client_session),
+        assumed=assumed_roles_of(client_session),
     )
 
 
@@ -153,3 +192,13 @@ def require_role(*roles: Role, to: str):
         return wrapper
 
     return decorator
+
+
+def cross_site() -> bool:
+    """Whether another site's page sent this request: a form post needs no CORS, so a page anywhere could make
+    its visitors post to a route that takes one."""
+    site = quart.request.headers.get("Sec-Fetch-Site")
+    if site is not None:
+        return site not in ("same-origin", "none")
+    origin = quart.request.headers.get("Origin")
+    return origin is not None and urllib.parse.urlsplit(origin).netloc != quart.request.host
