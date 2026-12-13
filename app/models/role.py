@@ -32,3 +32,6 @@ class Role(enum.StrEnum):
 SECRETARIAL_ROLES: tuple[Role, ...] = (Role.SECRETARY, Role.ASSISTANT_SECRETARY, Role.SECRETARIAL_TEAM)
 """The roles that may see the queue at all (R-1): it holds personal data, so reading is theirs
 alone. Admin is not among them - Tooling maintains the instance, and does not read the mail."""
+
+DOCUMENTATION_ROLES: tuple[Role, ...] = (*SECRETARIAL_ROLES, Role.ADMIN)
+"""Who may read the documentation page: the route asks it, and the sidebar asks it before offering the link."""
