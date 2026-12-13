@@ -1,18 +1,19 @@
-Admins (the Tooling team) look after the instance. They do not read the queue.
-
-## Server status
-
-*Server status*, in the sidebar under *Administration*, says which database the
-instance runs on, which migration it is at, whether outgoing mail is configured,
-and who holds each role.
+Admins (the Tooling PMC, and infra root) look after the instance. They do not read the queue.
 
 ## Data browser
 
-*Data browser*, below it in the sidebar, lists the tables an admin may see, and
-only their columns that hold no personal data. For the ICLA submissions that is
-when each arrived, how it was signed, and whether its mail went out or is on its
-way, newest first. It shows nothing a submitter wrote, typed or signed, and no
-admin reads those.
+*Data browser*, in the sidebar under *Administration*, lists the tables an admin
+may see, and only their columns that hold no personal data. For the ICLA
+submissions that is when each arrived, how it was signed, whether its mail went
+out, and whether a send was started and not finished, newest first. It shows
+nothing a submitter wrote, typed or signed, and no admin reads those.
+
+## Server status
+
+*Server status*, below it in the sidebar, says when the instance started, whether
+it is in dev mode, which database it runs on and which migration it is at,
+whether outgoing mail is configured, and who holds each of the three secretarial
+roles.
 
 ## Acting as a role, on a dev instance
 
