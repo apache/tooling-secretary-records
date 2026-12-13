@@ -250,6 +250,7 @@ def _sidebar_links(page: str) -> list[str]:
 async def test_the_sidebar_offers_each_reader_the_pages_they_may_open(running_app, authenticated_client):
     signed_out = await (await running_app.test_client().get("/")).get_data(as_text=True)
     assert _sidebar_links(signed_out) == ["Home", "ICLA form"]
+    assert re.search(r'<a href="/icla"[^>]*aria-label="ICLA form"', _sidebar(signed_out)), "and it goes to the form"
     assert "Sign in</a>" in _sidebar(signed_out) and "Administration" not in signed_out
 
     secretary = await (await (await authenticated_client("ada")).get("/")).get_data(as_text=True)
