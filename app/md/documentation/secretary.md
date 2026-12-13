@@ -11,5 +11,25 @@ uploading the PDF with a detached PGP signature of it.
 Each one is mailed to `secretary@apache.org` with the ICLA attached, as an
 emailed ICLA arrives: replying goes to the submitter. A typed signature says,
 in the mail, the name typed, when, and from which address. Neither the PDF
-signature nor the PGP signature is checked yet. Each is also kept, for the work
-queue to pick up when it arrives; until then the mail is what you work from.
+signature nor the PGP signature is checked yet.
+
+## The queue
+
+Each submission is also kept, and the home page lists them: the newest first,
+with when it arrived, the name and email of the submitter, how they signed, and
+the project they asked to notify. The up and down arrow keys move from row to
+row, and Enter opens the one you are on.
+
+A row that says *needs manual follow-up* is a submission whose mail to the
+Secretary was not sent, so nobody has been told about it: it is in the queue and
+nowhere else. Open it, and work from the page.
+
+A row opens the page of that submission. It has everything the submitter wrote,
+including the postal address, how and when they signed, and the files kept for
+it. The ICLA, the signed ICLA and the PGP signature open in the browser. Only the
+Secretary, the Assistant Secretary and the secretarial team can read the queue,
+the page and the files. Admins cannot.
+
+The queue only has what came through the form. Email that arrives at
+`secretary@apache.org` is not in it yet, and nothing in the queue files an ICLA
+yet: the mail is what you work from.

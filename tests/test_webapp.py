@@ -54,7 +54,7 @@ async def test_home_shows_the_queue_to_a_secretary(authenticated_client):
     page = await (await client.get("/")).get_data(as_text=True)
 
     assert "data-roles='[\"secretary\"]'" in page
-    assert 'data-testid="queue-placeholder"' in page
+    assert 'id="submission-queue"' in page
 
 
 async def test_home_tells_somebody_without_a_role_why_there_is_no_queue(authenticated_client):
@@ -63,7 +63,7 @@ async def test_home_tells_somebody_without_a_role_why_there_is_no_queue(authenti
     page = await (await client.get("/")).get_data(as_text=True)
 
     assert 'data-testid="no-access"' in page
-    assert 'data-testid="queue-placeholder"' not in page
+    assert 'id="submission-queue"' not in page
 
 
 async def test_a_login_grants_its_roles_to_that_session_alone(authenticated_client):

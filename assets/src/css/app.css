@@ -1059,3 +1059,61 @@ body.bat-drawer-open .bat-backdrop {
   content: ' *';
   color: var(--bat-missing);
 }
+
+/* Below the medium breakpoint the chip's word is clipped, not removed: it stays in the accessible name and
+   the tooltip while the row gets its width back. The icon is the second non-colour carrier that makes this
+   safe (chapter 08). */
+@media (width < 768px) {
+  .bat-chip-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* The queue row (chapter 07), as BAT sets it. Each row is a link in a list item, so the rule between rows is
+   drawn on the item's row rather than by `:last-child`, which every row of its own item would match. The lead
+   is wide enough for a date and a time. */
+.bat-row {
+  display: flex;
+  align-items: center;
+  gap: var(--bat-space-3);
+  flex-wrap: wrap;
+  padding: var(--bat-space-2) var(--bat-space-3);
+  text-decoration: none;
+  color: var(--bat-body);
+  min-height: 2.75rem;
+}
+
+.bat-row:hover {
+  background-color: var(--bat-plate);
+}
+
+li:not(:last-child) > .bat-row {
+  border-bottom: 1px solid var(--bat-rule-soft);
+}
+
+.bat-row-lead {
+  flex: none;
+  width: 11rem;
+}
+
+.bat-row-subject {
+  font-weight: 600;
+  color: var(--bat-ink);
+}
+
+.bat-row-end {
+  display: flex;
+  gap: var(--bat-space-1);
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+/* A postal address keeps its line breaks. */
+.sr-address {
+  white-space: pre-line;
+}

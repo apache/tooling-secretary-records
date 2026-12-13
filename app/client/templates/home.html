@@ -18,7 +18,8 @@
          data-uid="{{ current_user.uid }}"
          data-roles='{{ current_user.sorted_roles | tojson }}'></div>
     {% if current_user.has_any_role(secretarial_roles) %}
-      <p data-testid="queue-placeholder">The work queue will be here.</p>
+      {# The island reads the submissions (assets/src/js/components/SubmissionQueue.svelte). #}
+      <div id="submission-queue"></div>
     {% else %}
       <p data-testid="no-access">
         The queue holds personal data, so only the Secretary, the Assistant Secretary and the

@@ -1,0 +1,115 @@
+{% extends "layouts/base.html" %}
+
+{% block title %}
+  ICLA from {{ row.full_name }}
+{% endblock title %}
+
+{% block page_title %}
+  ICLA from {{ row.full_name }}
+{% endblock page_title %}
+
+{% block content %}
+  <p>
+    <a href="{{ url_for('client.home') }}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>The queue</a>
+  </p>
+  {# What this page says is what the form kept. Which of the three the submitter chose is in the
+     second card; the mail to the Secretary is a fact about the delivery, and the only exception
+     here (design book chapter 08, "needs manual follow-up"). #}
+  {% if not row.mailed %}
+    <div class="d-flex align-items-start gap-2 mb-3"
+         role="status"
+         data-testid="not-mailed">
+      <span class="bat-chip bat-chip-awaiting">
+        <i class="bi bi-person-exclamation" aria-hidden="true"></i>
+        <span class="bat-chip-word">needs manual follow-up</span>
+      </span>
+      <span>The mail to the Secretary was not sent. The ICLA is kept here, and nobody has been told about it.</span>
+    </div>
+  {% endif %}
+  <div class="card mb-3">
+    <div class="card-header">Submitter</div>
+    <div class="card-body">
+      <dl class="row mb-0">
+        <dt class="col-sm-3">Full name</dt>
+        <dd class="col-sm-9">
+          {{ row.full_name }}
+          {% if row.family_first %}<span class="text-muted">(family name first)</span>{% endif %}
+        </dd>
+        <dt class="col-sm-3">Public name</dt>
+        <dd class="col-sm-9">
+          {{ row.public_name or row.full_name }}
+        </dd>
+        <dt class="col-sm-3">Email</dt>
+        <dd class="col-sm-9">
+          {{ row.email }}
+        </dd>
+        <dt class="col-sm-3">Country</dt>
+        <dd class="col-sm-9">
+          {{ row.country }}
+        </dd>
+        <dt class="col-sm-3">Postal address</dt>
+        <dd class="col-sm-9 sr-address">
+          {{ row.postal_address }}
+        </dd>
+        <dt class="col-sm-3">Apache ids</dt>
+        <dd class="col-sm-9">
+          {{ row.apache_ids or 'none given' }}
+        </dd>
+        <dt class="col-sm-3">Project to notify</dt>
+        <dd class="col-sm-9">
+          {{ row.notify_project or 'none given' }}
+        </dd>
+        {% if row.invitation %}
+          <dt class="col-sm-3">Invitation</dt>
+          <dd class="col-sm-9">
+            {{ row.invitation }}
+          </dd>
+        {% endif %}
+      </dl>
+    </div>
+  </div>
+  <div class="card mb-3">
+    <div class="card-header">Signature</div>
+    <div class="card-body">
+      <dl class="row mb-0">
+        <dt class="col-sm-3">Received</dt>
+        <dd class="col-sm-9">
+          {{ row.received_at.strftime("%Y-%m-%d %H:%M") }} UTC
+        </dd>
+        <dt class="col-sm-3">Signed as</dt>
+        <dd class="col-sm-9">
+          {{ signing }}
+        </dd>
+        {% if row.typed_signature %}
+          <dt class="col-sm-3">Name typed</dt>
+          <dd class="col-sm-9">
+            {{ row.typed_signature }}
+          </dd>
+          <dt class="col-sm-3">Given from</dt>
+          <dd class="col-sm-9">
+            {{ row.remote_address or 'an unknown address' }}
+          </dd>
+        {% endif %}
+      </dl>
+    </div>
+  </div>
+  <div class="card mb-3">
+    <div class="card-header">Files</div>
+    <div class="card-body">
+      {% if kept %}
+        <ul class="mb-0">
+          {% for name in kept %}
+            <li>
+              <a href="{{ url_for('client.submission_file', submission_id=row.id, index=loop.index0) }}"
+                 target="_blank"
+                 rel="noopener">{{ files[name][0] }}</a>
+              <span class="text-muted">({{ name }})</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="mb-0">No files are kept for this submission.</p>
+      {% endif %}
+    </div>
+  </div>
+{% endblock content %}

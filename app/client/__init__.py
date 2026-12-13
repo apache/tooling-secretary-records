@@ -129,4 +129,4 @@ def context_processor() -> dict[str, Any]:
     return {"asset": asset, "css_for_svelte_page": css_for_svelte_page}
 
 
-from . import handlers, icla, routes
+from . import handlers, icla, routes, submissions
