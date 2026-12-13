@@ -1,7 +1,9 @@
 base:
   # gitignored, and thrown away by serve.py at every start
   state_dir: state-e2e
-  dev_mode: false
+  # on, so that an admin acting as a secretarial role is tested (e2e/tests/assume.spec.ts): the banner every page
+  # of a dev instance carries is then on every page here
+  dev_mode: true
 
 server:
   host: 127.0.0.1

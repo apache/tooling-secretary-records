@@ -70,6 +70,7 @@ def _setup_context(quart_app: base.QuartApp, app_config: AppConfig) -> None:
             "current_user": await access.current_user(),
             "dev_mode": app_config.base.dev_mode,
             "documentation_roles": DOCUMENTATION_ROLES,
+            "assumable_roles": access.ASSUMABLE,
         }
 
 

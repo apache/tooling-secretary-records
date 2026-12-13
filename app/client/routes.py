@@ -21,15 +21,17 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import logging
 from typing import TYPE_CHECKING, Any, Final
 
 import markdown
 import quart
 from asfquart import session as asf_session
 
-from app import access
+from app import access, config
 from app.access import require_role
 from app.models.role import DOCUMENTATION_ROLES, SECRETARIAL_ROLES, Role
+from app.oauth_endpoint import same_site_path
 
 from . import CLIENT
 
@@ -37,6 +39,8 @@ if TYPE_CHECKING:
     import werkzeug.wrappers
 
 _MARKDOWN_DIR: Final = "app/md"
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 def _e2e_only(func):
@@ -49,6 +53,46 @@ def _e2e_only(func):
         return await func(*args, **kwargs)
 
     return wrapper
+
+
+def _dev_only(func):
+    """A route for an instance in dev mode alone: 404 anywhere else, whoever asks."""
+
+    @functools.wraps(func)
+    async def wrapper(*args, **kwargs) -> Any:
+        if not config.get().base.dev_mode:
+            quart.abort(404)
+        return await func(*args, **kwargs)
+
+    return wrapper
+
+
+@CLIENT.route("/dev/assume", methods=["POST"])
+@_dev_only
+@require_role(Role.ADMIN, to="act as another role")
+async def assume_role() -> werkzeug.wrappers.Response:
+    """An admin chooses a secretarial role to act as, to test what it sees, or chooses none (`role` empty). The
+    choice is kept on this session alone and is the admin's still, never another's: the admin keeps the Admin
+    role, and acts as the other besides. It is honoured only for as long as they are an admin on an instance in
+    dev mode (`access.assumed_roles_of`). Whose data a dev instance may hold is the banner's to say."""
+    if access.cross_site():
+        quart.abort(403, description="Acting as a role is chosen on this site's own page")
+    form = await quart.request.form
+    choice = form.get("role", "")
+    chosen = [role for role in access.ASSUMABLE if str(role) == choice]
+    if choice and not chosen:
+        quart.abort(400, description="Not a role to act as")
+    session = await asf_session.read()
+    # no session store here, so what is read is a ClientSession or nothing, and require_role has seen one: only a
+    # race with its end gets past this
+    if not isinstance(session, asf_session.ClientSession):
+        quart.abort(401)
+    asf_session.write(
+        {**session, "metadata": {**(session.metadata or {}), access.ASSUMED_ROLES_KEY: [str(r) for r in chosen]}}
+    )
+    # the uid is not personal data of a submission; what the admin then reads is the role's own to log
+    _LOGGER.info("%s acts as %s", session.uid, ", ".join(map(str, chosen)) or "admin only")
+    return quart.redirect(same_site_path(form.get("next", "/")))
 
 
 @CLIENT.route("/e2e/login/<uid>")

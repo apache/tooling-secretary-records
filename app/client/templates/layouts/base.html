@@ -94,6 +94,39 @@
             {% if dev_mode %}
               <div class="warning-banner mt-2 mb-2 p-2">
                 This instance is running in dev mode and is <strong>not</strong> connected to production data.
+                Do not enter real personal data here: an admin can act as the Secretary and read what is sent.
+                {# For an admin only: act as a secretarial role to see what it sees. The choice is the session's,
+                   and the admin stays one. #}
+                {% if current_user and current_user.has_role('admin') %}
+                  <form method="post"
+                        action="{{ url_for('client.assume_role') }}"
+                        class="d-flex flex-wrap align-items-center gap-2 mt-1"
+                        data-testid="assume-role">
+                    <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}" />
+                    <label for="assume-role" class="mb-0">Act as</label>
+                    <select id="assume-role"
+                            name="role"
+                            class="form-select form-select-sm w-auto">
+                      <option value="">Admin only</option>
+                      {% for role, label in assumable_roles.items() %}
+                        <option value="{{ role }}" {{ 'selected' if role in current_user.assumed }}>{{ label }}
+                        </option>
+                      {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">Apply</button>
+                  </form>
+                {% endif %}
+                {% if current_user and current_user.assumed %}
+                  <div data-testid="acting-as">
+                    Your own role is Admin. You are acting as
+                    <strong>
+                      {% for role in current_user.assumed %}
+                        {{ assumable_roles[role] }}
+                        {% if not loop.last %},{% endif %}
+                      {% endfor %}
+                    </strong>
+                  </div>
+                {% endif %}
               </div>
             {% endif %}
             <div class="bat-page-head d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
