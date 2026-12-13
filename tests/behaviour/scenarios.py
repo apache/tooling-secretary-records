@@ -30,6 +30,11 @@ route that writes adds its steps to `STEPS`, with a step for each reader it must
 
 What the app would send is caught and recorded as part of the step (`Mailbox`), not let out: the guard in
 `leaving.py` refuses a connection to a relay, and a relay is not what the step is about.
+
+The rest are an admin acting as a secretarial role, which an instance in dev mode offers (`/dev/assume`). The
+record is taken with dev mode off, as production runs, so a step that is about dev mode says so (`Step.dev_mode`)
+and has it for the length of the step alone. The answers the step is compared with are asked again with it on, so
+that the banner every page then carries is not a change the step made.
 """
 
 from __future__ import annotations
@@ -129,6 +134,11 @@ class Recorder:
         self._tables = await _rows(self.clients.app)
         self._answers = {url: await routes.ask_everyone(self.clients, url) for url in WATCHED}
 
+    async def rebaseline_answers(self) -> None:
+        """Take the watched answers as they are now as the ones the next step is compared with: asked again
+        when dev mode is switched, which changes every page by its banner and is not what a step does."""
+        self._answers = {url: await routes.ask_everyone(self.clients, url) for url in WATCHED}
+
     async def changes(self) -> list[str]:
         tables = await _rows(self.clients.app)
         sections = ["=== database", *_diff("database", self._tables, tables)]
@@ -148,6 +158,8 @@ class Step:
     at: datetime.datetime
     """The moment it happens: the wall clock reads it."""
     act: Callable[[Scenario], Awaitable[list[str]]]
+    dev_mode: bool = False
+    """Whether the instance is in dev mode for the length of the step, which the record otherwise never is."""
 
 
 async def asked(client: Any, method: str, url: str, body: Any = None) -> str:
@@ -177,8 +189,12 @@ async def posted(
     }
     response = await client.post(url, form=form, files=uploads, headers=headers)
     data = await response.get_data()
+    where = response.headers.get("Location")
     return f"POST {url}\n" + normalise.normalised(
-        f"status: {response.status_code}\n\n" + routes.body(response.content_type or "", data)
+        f"status: {response.status_code}\n"
+        + (f"location: {where}\n" if where else "")
+        + "\n"
+        + routes.body(response.content_type or "", data)
     )
 
 
@@ -223,6 +239,21 @@ async def _icla_from_another_site(scenario: Scenario) -> list[str]:
     ]
 
 
+def _assume(name: str, minute: int, reader: str, role: str, *, dev_mode: bool = True, **headers: str) -> Step:
+    """A post to /dev/assume by `reader`, choosing `role` (none, where it is empty)."""
+
+    async def act(scenario: Scenario) -> list[str]:
+        return [await posted(scenario.clients.by_reader[reader], "/dev/assume", {"role": role}, **headers)]
+
+    return Step(name, datetime.datetime(2025, 4, 3, 9, minute, tzinfo=datetime.UTC), act, dev_mode=dev_mode)
+
+
+async def _dev_pages(scenario: Scenario) -> list[str]:
+    """What an instance in dev mode shows each reader: the banner on every page, and the control to act as a role
+    for an admin and for nobody else."""
+    return [await routes.ask_everyone(scenario.clients, url) for url in ("/", "/icla", "/documentation")]
+
+
 STEPS: tuple[Step, ...] = (
     Step("icla-typed-signature", datetime.datetime(2025, 4, 2, 9, 0, tzinfo=datetime.UTC), _icla_typed),
     Step("icla-signed-pdf", datetime.datetime(2025, 4, 2, 10, 0, tzinfo=datetime.UTC), _icla_signed_pdf),
@@ -231,6 +262,22 @@ STEPS: tuple[Step, ...] = (
         "icla-refused-from-another-site",
         datetime.datetime(2025, 4, 2, 11, 0, tzinfo=datetime.UTC),
         _icla_from_another_site,
+    ),
+    Step("dev-mode-pages", datetime.datetime(2025, 4, 3, 9, 0, tzinfo=datetime.UTC), _dev_pages, dev_mode=True),
+    # the readers who may: an admin by the Tooling PMC, and one by being infrastructure root
+    _assume("dev-assume-secretary", 1, "admin", "secretary"),
+    _assume("dev-assume-assistant-secretary-as-root", 2, "root", "assistant_secretary"),
+    _assume("dev-assume-none", 3, "admin", ""),
+    # what it refuses: Admin itself, a page of another site, an instance that is not in dev mode, and everybody
+    # who is not an admin
+    _assume("dev-assume-admin-refused", 4, "admin", "admin"),
+    _assume("dev-assume-from-another-site", 5, "admin", "secretary", Origin="https://elsewhere.example"),
+    _assume("dev-assume-without-dev-mode", 6, "admin", "secretary", dev_mode=False),
+    *(
+        _assume(f"dev-assume-refused-for-{reader}", 7 + number, reader, "secretary")
+        for number, reader in enumerate(
+            ("anonymous", "signed-in", "secretary", "assistant-secretary", "secretarial-team")
+        )
     ),
 )
 """The writes, in the order they are made, each standing on the ones before it. The submissions they keep are
@@ -272,6 +319,22 @@ async def run(scenario: Scenario) -> dict[str, bytes]:
     return produced
 
 
+@contextlib.contextmanager
+def _dev_mode(on: bool) -> Iterator[None]:
+    """The instance in dev mode, or as it was, for the length of the block: the setting is read on each request."""
+    if not on:
+        yield
+        return
+    from app import config
+
+    base = config.get().base
+    was, base.dev_mode = base.dev_mode, True
+    try:
+        yield
+    finally:
+        base.dev_mode = was
+
+
 async def _run_steps(scenario: Scenario, produced: dict[str, bytes]) -> None:
     await scenario.recorder.start()
     for step in STEPS:
@@ -280,8 +343,14 @@ async def _run_steps(scenario: Scenario, produced: dict[str, bytes]) -> None:
             # every step draws from `random` as if it were the first: what ran before it in the worker, or
             # in the scenario, does not move what it draws
             world.seed_the_shuffle()
-            with executed.part(f"scenario {step.name}"):
-                requests = await step.act(scenario)
-                sections = ["=== what the step asked", *requests, *await scenario.recorder.changes()]
+            with _dev_mode(step.dev_mode):
+                with executed.part(f"scenario {step.name}"):
+                    if step.dev_mode:
+                        await scenario.recorder.rebaseline_answers()
+                    requests = await step.act(scenario)
+                    sections = ["=== what the step asked", *requests, *await scenario.recorder.changes()]
+            if step.dev_mode:
+                # dev mode is off again: what the next step is compared with is what production answers
+                await scenario.recorder.rebaseline_answers()
             await world.assert_everyone_is_who_they_signed_in_as(scenario.clients)
         produced[f"scenarios/{step.name}.txt"] = normalise.normalised("\n".join(sections) + "\n").encode()
