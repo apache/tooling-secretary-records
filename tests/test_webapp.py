@@ -270,3 +270,7 @@ async def test_signing_in_returns_to_the_page_with_its_query_as_one_value(runnin
     page = await (await running_app.test_client().get("/nothing-here?table=x&logout=/y")).get_data(as_text=True)
 
     assert "/auth?login=/nothing-here%3Ftable%3Dx%26logout%3D/y" in page
+
+    # the link in the home page's own text, which the sidebar's does not stand in for
+    home = await (await running_app.test_client().get("/?x=1")).get_data(as_text=True)
+    assert "/auth?login=/%3Fx%3D1" in home[home.index("<main") :]
