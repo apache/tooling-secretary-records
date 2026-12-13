@@ -14,7 +14,7 @@ only their columns that hold no personal data. ICLA submissions are not among th
 ## Acting as a role, on a dev instance
 
 On an instance in dev mode, which says so in a banner on every page, *Act as* in
-the sidebar lets an admin see what the Secretary, the Assistant Secretary or the
+that banner lets an admin see what the Secretary, the Assistant Secretary or the
 secretarial team sees. Choose a role and *Apply*; choose *Admin only* to stop.
 The choice is kept on your session alone, and you stay an admin: you are acting as
 the other role besides, and the banner says so.

@@ -63,6 +63,35 @@ async def test_an_admin_acts_as_the_role_chosen_and_stays_an_admin(dev_mode, aut
     assert "Your own role is Admin. You are acting as Secretary" in _text(page)
 
 
+async def _tooling_admin(app: Any, authenticated_client: Any) -> Any:
+    """An admin the way OAuth makes one: on the Tooling PMC by the session, holding no role the test login grants."""
+    client = await authenticated_client("pmc-admin", "")
+    async with client.session_transaction() as session:
+        stored = dict(session[app.app_id])
+        stored.update(pmcs=["tooling"], isMember=True, isRoot=False, projects=["tooling"])
+        session[app.app_id] = stored
+    return client
+
+
+async def test_an_admin_by_the_committee_keeps_everything_else_of_the_session_when_they_choose(
+    dev_mode, running_app, authenticated_client
+) -> None:
+    client = await _tooling_admin(running_app, authenticated_client)
+    assert await _roles(client) == ["admin"]
+    async with client.session_transaction() as session:
+        before = dict(session[running_app.app_id])
+
+    await _assume(client, "secretary")
+
+    assert await _roles(client) == ["secretary", "admin"], "still an admin by the committee, and acting as the other"
+    async with client.session_transaction() as session:
+        after = dict(session[running_app.app_id])
+    assert {key: after[key] for key in after if key not in ("metadata", "uts")} == {
+        key: before[key] for key in before if key not in ("metadata", "uts")
+    }, "only the metadata changed, and the creation time is the one it had"
+    assert after["pmcs"] == ["tooling"]
+
+
 async def test_choosing_none_goes_back_to_being_an_admin_only(dev_mode, authenticated_client) -> None:
     client = await authenticated_client("eve", "admin")
     await _assume(client, "assistant_secretary")

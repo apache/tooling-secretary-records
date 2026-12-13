@@ -24,6 +24,7 @@ import functools
 import logging
 from typing import TYPE_CHECKING, Any, Final
 
+import asfquart
 import markdown
 import quart
 from asfquart import session as asf_session
@@ -82,16 +83,17 @@ async def assume_role() -> werkzeug.wrappers.Response:
     chosen = [role for role in access.ASSUMABLE if str(role) == choice]
     if choice and not chosen:
         quart.abort(400, description="Not a role to act as")
-    session = await asf_session.read()
-    # no session store here, so what is read is a ClientSession or nothing, and require_role has seen one: only a
-    # race with its end gets past this
-    if not isinstance(session, asf_session.ClientSession):
+    # The cookie's own session, with the names OAuth gives its fields, and not a ClientSession spread into a dict:
+    # that stores `pmcs` as `committees`, which reads back as no committee, and an admin by the Tooling PMC would
+    # lose Admin by pressing Apply. Only the metadata changes, and write keeps the creation time.
+    raw = quart.session.get(asfquart.APP.app_id)
+    if not isinstance(raw, dict):  # no session store here, and require_role has seen one: a race with its end
         quart.abort(401)
-    asf_session.write(
-        {**session, "metadata": {**(session.metadata or {}), access.ASSUMED_ROLES_KEY: [str(r) for r in chosen]}}
-    )
+    metadata = raw.get("metadata")
+    kept = metadata if isinstance(metadata, dict) else {}
+    asf_session.write({**raw, "metadata": {**kept, access.ASSUMED_ROLES_KEY: [str(role) for role in chosen]}})
     # the uid is not personal data of a submission; what the admin then reads is the role's own to log
-    _LOGGER.info("%s acts as %s", session.uid, ", ".join(map(str, chosen)) or "admin only")
+    _LOGGER.info("%s acts as %s", raw.get("uid"), ", ".join(map(str, chosen)) or "admin only")
     return quart.redirect(same_site_path(form.get("next", "/")))
 
 
