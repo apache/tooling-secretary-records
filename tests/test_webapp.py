@@ -112,7 +112,8 @@ async def test_an_admin_sees_the_server_status_and_the_data_browser(authenticate
 
     browser = await client.get("/admin/data")
     assert browser.status_code == 200
-    assert 'data-testid="no-tables"' in await browser.get_data(as_text=True)
+    page = await browser.get_data(as_text=True)
+    assert 'data-testid="no-tables"' not in page and "iclasubmission" in page
 
     assert (await client.get("/admin/data/nothing_by_this_name")).status_code == 404
 

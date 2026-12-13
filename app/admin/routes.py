@@ -70,12 +70,18 @@ async def server_status() -> str:
     )
 
 
-BROWSABLE: Final[dict[str, tuple[str, ...]]] = {}
+BROWSABLE: Final[dict[str, tuple[str, ...]]] = {
+    # when a submission arrived, how it was signed, and whether its mail went out: what an admin needs to see
+    # that the form works. Nothing the submitter wrote or signed, and nothing about who or from where. Not the
+    # project to notify: the form takes it as the submitter typed it where it matches none it offers.
+    "iclasubmission": ("id", "received_at", "signing", "mailed", "sending"),
+}
 """Each table an admin may browse, with the columns shown. Name no column holding personal data: a
 name, an address, anything from a document."""
 
-NOT_BROWSABLE: Final[frozenset[str]] = frozenset({"iclasubmission"})
-"""The tables deliberately kept out of the browser, because what they hold is the secretarial team's."""
+NOT_BROWSABLE: Final[frozenset[str]] = frozenset()
+"""The tables deliberately kept out of the browser altogether, because every column of them is the secretarial
+team's. None now: a table with personal columns is browsable by the columns that are not."""
 
 
 @ADMIN.route("/data")
@@ -99,8 +105,11 @@ async def data(query_args: DataFilter, table_name: str | None = None) -> str:
     if table_name is not None:
         table = tables[table_name]
         columns = list(BROWSABLE[table_name])
+        # newest first, by the primary key, which is not shown: without an order a page is whichever rows the
+        # database happens to give, and the latest rows are the ones an admin looks for
         statement = (
             sqlalchemy.select(*(table.c[name] for name in columns))
+            .order_by(*(key.desc() for key in table.primary_key.columns))
             .limit(query_args.page_size)
             .offset(query_args.offset)
         )

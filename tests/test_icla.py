@@ -284,10 +284,36 @@ async def test_the_projects_are_bats_and_a_failed_read_keeps_the_last(running_ap
     assert first == second == [projects.Project("arbustum", "Arbustum", "pmc")]
 
 
-async def test_a_submission_is_not_in_the_admin_data_browser(authenticated_client) -> None:
+async def test_a_submission_in_the_admin_data_browser_shows_no_personal_field(
+    running_app, mailed, authenticated_client
+) -> None:
+    """The admin reads how the form is doing, not who wrote to it: every field the submitter wrote or signed is
+    kept out, and the rows that are shown say when, how, and whether the mail went."""
+    fields = {
+        **FIELDS,
+        "full_name": "Zelda Quuxington",
+        "public_name": "Zeldaq",
+        "postal_address": "9 Quux Lane\nQuuxville",
+        "country": "Quuxland",
+        "email": "zelda@quux.example",
+        "apache_ids": ["zq1", "zq2"],
+        # free text: the form takes the project as written where it matches none it offers
+        "notify_project": "Zelda Quuxington, zelda@quux.example, 9 Quux Lane",
+        "invitation": "invitation-quux",
+    }
+    sent = await _submit(
+        running_app.test_client(), _form("typed", fields, typed_signature="Zelda Quuxington", agreed="true")
+    )
+    assert sent.status_code == 201
     admin = await authenticated_client("tooler", roles="admin")
 
-    assert (await admin.get("/admin/data/iclasubmission")).status_code == 404
+    page = await (await admin.get("/admin/data/iclasubmission")).get_data(as_text=True)
+
+    for personal in ("Zelda", "Quux", "zelda@", "zq1", "zq2", "invitation-quux", "Zeldaq", "127.0.0.1"):
+        assert personal not in page, personal
+    for shown in ("typed", '<th scope="col">signing</th>'):
+        assert shown in page, shown
+    assert "notify_project" not in page, "what the submitter typed as a project is free text, and personal"
 
 
 # --- the review pass ---------------------------------------------------------------------------------------
