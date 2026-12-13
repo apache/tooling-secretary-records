@@ -20,6 +20,7 @@ mailed to the Secretary - kept first, so that a mail that cannot be sent loses n
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import datetime
 import enum
@@ -67,7 +68,9 @@ def mail_state(row: db.IclaSubmission, now: datetime.datetime | None = None) -> 
     moment the relay answers, and says so for `MAIL_GRACE`: after that it is as if it had failed."""
     if row.mailed:
         return MailState.SENT
-    if row.sending and (now or datetime.datetime.now(datetime.UTC)) - row.received_at < MAIL_GRACE:
+    age = (now or datetime.datetime.now(datetime.UTC)) - row.received_at
+    # a row dated in the future is one the clock has stepped back from: it is not trusted to be on its way
+    if row.sending and datetime.timedelta(0) <= age < MAIL_GRACE:
         return MailState.SENDING
     return MailState.NOT_SENT
 
@@ -227,6 +230,20 @@ async def receive(fields: IclaFields, signed: Signed, today: datetime.date | Non
         # a folder no row names is nobody's to find: gone with the row that would have named it
         shutil.rmtree(_root() / row.folder, ignore_errors=True)
         raise
+    # The submission is kept, so its mail is finished whether or not the request that made it is still there: a
+    # submitter who closes the tab while the relay is slow cancels the request, and a cancelled send would leave
+    # the row sending and the mail unsent. The task is held here, since the loop keeps no strong reference.
+    delivery = asyncio.ensure_future(_deliver(row, signed, files))
+    DELIVERIES.add(delivery)
+    delivery.add_done_callback(DELIVERIES.discard)
+    return await asyncio.shield(delivery)
+
+
+DELIVERIES: set[asyncio.Future[db.IclaSubmission]] = set()
+
+
+async def _deliver(row: db.IclaSubmission, signed: Signed, files: dict[str, bytes]) -> db.IclaSubmission:
+    """Mail the submission that was kept, and record what the relay said, either way."""
     try:
         row.mailed = await mail.send(_message(row, signed, files))
     except Exception:

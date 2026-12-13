@@ -366,6 +366,7 @@ def _row(**changed: Any) -> db.IclaSubmission:
         ({"sending": True}, 0, MailState.SENDING),
         ({"sending": True}, MAIL_GRACE.total_seconds() / 60 - 1, MailState.SENDING),
         ({"sending": True}, MAIL_GRACE.total_seconds() / 60, MailState.NOT_SENT),
+        ({"sending": True}, -3 * 24 * 60, MailState.NOT_SENT),
         ({"sending": True}, 24 * 60, MailState.NOT_SENT),
         ({}, 0, MailState.NOT_SENT),
     ],
@@ -408,6 +409,39 @@ async def test_a_submission_whose_mail_is_on_its_way_says_so_and_is_not_asked_af
     await receiving
     [after] = (await (await client.get("/api/submissions")).get_json())["submissions"]
     assert after["mail"] == "sent"
+
+
+async def test_a_submitter_who_leaves_while_the_relay_is_slow_does_not_lose_the_mail(running_app, monkeypatch) -> None:
+    """The request is cancelled when the visitor closes the tab. The mail is finished all the same, and the row
+    says what the relay said, not that it is still sending."""
+    reached, relay_answers = asyncio.Event(), asyncio.Event()
+    sent: list[Any] = []
+
+    async def slow_send(email: Any) -> bool:
+        reached.set()
+        await relay_answers.wait()
+        sent.append(email)
+        return True
+
+    monkeypatch.setattr(mail, "send", slow_send)
+    receiving = asyncio.create_task(
+        submission.receive(
+            IclaFields.model_validate(FIELDS),
+            submission.Signed(Signing.TYPED, typed_name=FIELDS["full_name"], agreed=True),
+        )
+    )
+    await asyncio.wait_for(reached.wait(), 5)
+
+    receiving.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await receiving
+    relay_answers.set()
+    await asyncio.wait_for(asyncio.gather(*submission.DELIVERIES), 5)
+
+    async with db.session() as session:
+        [row] = (await session.execute(sqlmodel.select(db.IclaSubmission))).scalars().all()
+    assert len(sent) == 1
+    assert (row.mailed, row.sending) == (True, False)
 
 
 async def test_a_mail_the_relay_refuses_or_that_raises_leaves_a_row_that_is_not_sending(
