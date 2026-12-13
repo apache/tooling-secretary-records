@@ -37,6 +37,9 @@
   <div class="overflow-y-auto pb-4 overflow-x-hidden">
     <div class="nav d-flex flex-column">
       {{ sidebar_link('client.home', 'bi-house-door', 'Home') }}
+      {# The form a submitter fills in, offered to everybody: it is public, and the nav is where a person who
+         lands on the tool looks for it. The signing glyph (chapter 06), which no other page of BAT uses. #}
+      {{ sidebar_link('client.icla_form', 'bi-vector-pen', 'ICLA form') }}
       {% if current_user and current_user.has_any_role(documentation_roles) %}
         {{ sidebar_link('client.documentation', 'bi-question-circle', 'Documentation') }}
       {% endif %}

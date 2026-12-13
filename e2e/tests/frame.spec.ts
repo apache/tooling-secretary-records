@@ -73,3 +73,18 @@ test('the frame takes the dark palette the machine asks for', async ({ page }) =
   await expect(page.locator('.main-container')).toHaveCSS('background-color', 'rgb(20, 18, 25)');
   await page.screenshot({ path: 'screenshots/frame-dark.png', fullPage: true });
 });
+
+test('somebody who is not signed in finds the ICLA form in the sidebar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+
+  const sidebar = page.getByRole('navigation', { name: 'Main' });
+  await expect(sidebar.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+  await page.screenshot({ path: 'screenshots/sidebar-signed-out.png' });
+  await sidebar.getByRole('link', { name: 'ICLA form' }).click();
+
+  await expect(page).toHaveURL(/\/icla$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Individual Contributor License Agreement');
+  await expect(sidebar.getByRole('link', { name: 'ICLA form' })).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current', 'page');
+});

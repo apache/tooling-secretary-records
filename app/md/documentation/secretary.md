@@ -4,7 +4,8 @@ and outgoing mail is signed with the office title.
 ## ICLAs from the submission form
 
 Somebody with no account can fill in and sign an ICLA at `/icla`, or follow an
-invitation there. They sign it one of three ways: by typing their full name and
+invitation there. *ICLA form* in the sidebar goes to it, for everyone, signed in
+or not. The submitter signs it one of three ways: by typing their full name and
 agreeing to the terms, by signing the filled-in PDF and uploading it, or by
 uploading the PDF with a detached PGP signature of it.
 
