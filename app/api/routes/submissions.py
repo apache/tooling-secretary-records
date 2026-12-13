@@ -23,6 +23,7 @@ import sqlmodel
 from app import db
 from app.access import require_role
 from app.api import API
+from app.icla import submission
 from app.models.role import SECRETARIAL_ROLES
 
 DEFAULT_LIMIT = 100
@@ -55,7 +56,7 @@ async def submissions() -> quart.Response:
                     "email": row.email,
                     "notifyProject": row.notify_project,
                     "signing": row.signing,
-                    "mailed": row.mailed,
+                    "mail": submission.mail_state(row),
                 }
                 for row in rows
             ],

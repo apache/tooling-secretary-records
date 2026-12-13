@@ -104,8 +104,10 @@
                   : `, for ${submission.notifyProject}`}
               </span>
               <span class="bat-row-end">
-                {#if !submission.mailed}
-                  <span class="bat-chip bat-chip-awaiting" title="The mail to the Secretary is not recorded as sent">
+                {#if submission.mail === 'not-sent'}
+                  <span
+                    class="bat-chip bat-chip-awaiting"
+                    title="The mail to the Secretary is not recorded as sent, and none is on its way">
                     <i class="bi bi-person-exclamation" aria-hidden="true"></i>
                     <span class="bat-chip-word">needs manual follow-up</span>
                   </span>

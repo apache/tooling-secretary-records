@@ -160,7 +160,7 @@ async def test_a_typed_signature_is_kept_with_when_and_where_and_mailed_with_the
 
     assert (response.status_code, await response.get_json()) == (201, {"received": True, "mailed": True})
     [row] = await _kept()
-    assert (row.signing, row.typed_signature, row.mailed) == ("typed", "ada  lovelace", True)
+    assert (row.signing, row.typed_signature, row.mailed, row.sending) == ("typed", "ada  lovelace", True, False)
     assert row.remote_address is not None
     folder = config.get().base.state_dir_path / "icla" / row.folder
     assert (folder / "icla.pdf").read_bytes().startswith(b"%PDF-")

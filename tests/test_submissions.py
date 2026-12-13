@@ -20,10 +20,13 @@ them, what a list row carries and a page adds, and which file a request can reac
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import html
-from typing import Any
+import sqlite3
+from typing import TYPE_CHECKING, Any
 
+import alembic.command
 import pytest
 import sqlmodel
 
@@ -31,9 +34,13 @@ from app import config, db, mail
 from app.api.routes import submissions as api_submissions
 from app.icla import submission
 from app.icla.fields import IclaFields, Signing
+from app.icla.submission import MAIL_GRACE, MailState, mail_state
 from tests.test_icla import FIELDS, PDF, SIGNATURE
 
-ROW_KEYS = {"id", "receivedAt", "fullName", "email", "notifyProject", "signing", "mailed"}
+if TYPE_CHECKING:
+    import pathlib
+
+ROW_KEYS = {"id", "receivedAt", "fullName", "email", "notifyProject", "signing", "mail"}
 SECRETARIAL = ("secretary", "assistant_secretary", "secretarial_team")
 ADDRESS = "12 St James"
 
@@ -109,7 +116,8 @@ async def test_the_list_is_newest_first_and_a_row_carries_what_finds_it_and_noth
     assert body["total"] == 3
     assert all(set(row) == ROW_KEYS for row in body["submissions"])
     newest, middle, _ = body["submissions"]
-    assert (newest["mailed"], newest["email"], newest["receivedAt"]) == (False, "n@example.org", now.isoformat())
+    assert (newest["mail"], newest["email"], newest["receivedAt"]) == ("not-sent", "n@example.org", now.isoformat())
+    assert {row["mail"] for row in body["submissions"] if row is not newest} == {"sent"}
     assert (middle["signing"], middle["notifyProject"]) == ("pgp", "arbustum")
     text = await response.get_data(as_text=True)
     assert ADDRESS not in text and "203.0.113.7" not in text, "the postal address and the signature are the page's"
@@ -194,8 +202,8 @@ async def test_a_submission_that_was_not_mailed_says_so_with_the_chip_of_the_boo
 
     assert 'data-testid="not-mailed"' in page
     assert "bat-chip-awaiting" in page and "needs manual follow-up" in page
-    # all the row knows is that no mail was recorded: a mail still on its way looks the same for a moment
-    assert "is not recorded as sent" in page and "may still be on its way" in page
+    assert "is not recorded as sent, and none is on its way" in page
+    assert 'data-testid="mail-sending"' not in page
 
 
 async def test_what_the_submitter_wrote_is_escaped(authenticated_client, monkeypatch) -> None:
@@ -333,3 +341,131 @@ async def test_the_rows_are_the_ones_the_form_kept(running_app, monkeypatch) -> 
         kept = (await session.execute(sqlmodel.select(db.IclaSubmission))).scalars().all()
 
     assert len(kept) == 1
+
+
+# --- the mail on its way ------------------------------------------------------------------------------------
+
+
+def _row(**changed: Any) -> db.IclaSubmission:
+    fields: dict[str, Any] = {
+        "full_name": "x",
+        "postal_address": "x",
+        "country": "x",
+        "email": "x",
+        "signing": "typed",
+        "received_at": datetime.datetime(2026, 12, 14, 9, 0, tzinfo=datetime.UTC),
+    }
+    return db.IclaSubmission(**{**fields, **changed})
+
+
+@pytest.mark.parametrize(
+    ("changed", "minutes", "state"),
+    [
+        ({"mailed": True}, 0, MailState.SENT),
+        ({"mailed": True, "sending": True}, 0, MailState.SENT),
+        ({"sending": True}, 0, MailState.SENDING),
+        ({"sending": True}, MAIL_GRACE.total_seconds() / 60 - 1, MailState.SENDING),
+        ({"sending": True}, MAIL_GRACE.total_seconds() / 60, MailState.NOT_SENT),
+        ({"sending": True}, 24 * 60, MailState.NOT_SENT),
+        ({}, 0, MailState.NOT_SENT),
+    ],
+)
+def test_a_row_says_what_is_known_of_its_mail(changed: dict[str, Any], minutes: float, state: MailState) -> None:
+    row = _row(**changed)
+
+    assert mail_state(row, row.received_at + datetime.timedelta(minutes=minutes)) == state
+
+
+async def test_a_submission_whose_mail_is_on_its_way_says_so_and_is_not_asked_after(
+    authenticated_client, monkeypatch
+) -> None:
+    """The row is kept before the mail is sent, so for as long as the relay takes it is neither mailed nor
+    failed. Held open here, as a slow relay is."""
+    relay_answers = asyncio.Event()
+    reached = asyncio.Event()
+
+    async def slow_send(_email: Any) -> bool:
+        reached.set()
+        await relay_answers.wait()
+        return True
+
+    monkeypatch.setattr(mail, "send", slow_send)
+    client = await authenticated_client("ada", "secretary")
+    receiving = asyncio.create_task(
+        submission.receive(
+            IclaFields.model_validate(FIELDS),
+            submission.Signed(Signing.TYPED, typed_name=FIELDS["full_name"], agreed=True),
+        )
+    )
+    await asyncio.wait_for(reached.wait(), 5)
+
+    [during] = (await (await client.get("/api/submissions")).get_json())["submissions"]
+    page = await (await client.get(f"/submissions/{during['id']}")).get_data(as_text=True)
+
+    assert during["mail"] == "sending"
+    assert 'data-testid="mail-sending"' in page and 'data-testid="not-mailed"' not in page
+    relay_answers.set()
+    await receiving
+    [after] = (await (await client.get("/api/submissions")).get_json())["submissions"]
+    assert after["mail"] == "sent"
+
+
+async def test_a_mail_the_relay_refuses_or_that_raises_leaves_a_row_that_is_not_sending(
+    running_app, monkeypatch
+) -> None:
+    async def refused(_email: Any) -> bool:
+        return False
+
+    async def raises(_email: Any) -> bool:
+        raise OSError("relay down")
+
+    for send in (refused, raises):
+        monkeypatch.setattr(mail, "send", send)
+        row = await submission.receive(
+            IclaFields.model_validate(FIELDS),
+            submission.Signed(Signing.TYPED, typed_name=FIELDS["full_name"], agreed=True),
+        )
+
+        assert (row.mailed, row.sending) == (False, False), send.__name__
+        assert mail_state(row) == MailState.NOT_SENT
+
+
+async def test_a_row_left_sending_by_a_process_that_died_is_not_sent_after_the_grace(
+    authenticated_client, monkeypatch
+) -> None:
+    row = await _receive(monkeypatch)
+    now = datetime.datetime.now(datetime.UTC)
+    async with db.session() as session:
+        kept = await session.get(db.IclaSubmission, row.id)
+        kept.mailed, kept.sending, kept.received_at = False, True, now - MAIL_GRACE - datetime.timedelta(minutes=1)
+        session.add(kept)
+        await session.commit()
+    client = await authenticated_client("ada", "secretary")
+
+    [listed] = (await (await client.get("/api/submissions")).get_json())["submissions"]
+    page = await (await client.get(f"/submissions/{row.id}")).get_data(as_text=True)
+
+    assert listed["mail"] == "not-sent"
+    assert 'data-testid="not-mailed"' in page
+
+
+def test_the_migration_adds_sending_to_the_rows_that_were_kept_and_removes_it_again(tmp_path: pathlib.Path) -> None:
+    config_ = db.alembic_config(tmp_path / "old.db")
+    alembic.command.upgrade(config_, "0002")
+    with sqlite3.connect(tmp_path / "old.db") as old:
+        old.execute(
+            "INSERT INTO iclasubmission (received_at, full_name, family_first, public_name, postal_address, country,"
+            " email, apache_ids, notify_project, invitation, signing, files, folder, mailed)"
+            " VALUES ('2026-12-01 09:00:00', 'Old Row', 0, '', 'x', 'x', 'x', '', '', '', 'typed', '', 'old', 0)"
+        )
+
+    alembic.command.upgrade(config_, "head")
+    with sqlite3.connect(tmp_path / "old.db") as upgraded:
+        assert upgraded.execute("SELECT full_name, mailed, sending FROM iclasubmission").fetchall() == [
+            ("Old Row", 0, 0)
+        ]
+
+    alembic.command.downgrade(config_, "0002")
+    with sqlite3.connect(tmp_path / "old.db") as downgraded:
+        columns = [row[1] for row in downgraded.execute("PRAGMA table_info(iclasubmission)")]
+        assert "sending" not in columns and "mailed" in columns

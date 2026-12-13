@@ -12,10 +12,10 @@
   <p>
     <a href="{{ url_for('client.home') }}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>The queue</a>
   </p>
-  {# What this page says is what the form kept. Which of the three the submitter chose is in the
-     second card; the mail to the Secretary is a fact about the delivery, and the only exception
-     here (design book chapter 08, "needs manual follow-up"). #}
-  {% if not row.mailed %}
+  {# What this page says is what the form kept. The mail to the Secretary is a fact about the delivery. Only
+     "not sent" is an exception (design book chapter 08, "needs manual follow-up"): a mail that is on its way
+     is as it should be, and says so in a line. #}
+  {% if mail == 'not-sent' %}
     <div class="d-flex align-items-start gap-2 mb-3"
          role="status"
          data-testid="not-mailed">
@@ -23,8 +23,10 @@
         <i class="bi bi-person-exclamation" aria-hidden="true"></i>
         <span class="bat-chip-word">needs manual follow-up</span>
       </span>
-      <span>The mail to the Secretary is not recorded as sent. If the ICLA arrived a moment ago, the mail may still be on its way. If not, nobody has been told about it. The ICLA is kept here.</span>
+      <span>The mail to the Secretary is not recorded as sent, and none is on its way. Nobody has been told about this ICLA. It is kept here.</span>
     </div>
+  {% elif mail == 'sending' %}
+    <p class="text-muted" data-testid="mail-sending">The mail to the Secretary is on its way.</p>
   {% endif %}
   <div class="card mb-3">
     <div class="card-header">Submitter</div>
