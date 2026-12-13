@@ -23,16 +23,26 @@ answers among `WATCHED` that changed. Each step's file also has the answers to t
 itself made. Each step happens at a moment of its own, and draws from `random` as if it were the first,
 so the record is the same however the run is split between workers.
 
-**There are no steps yet**, because the app has no route that writes. The first change that adds one
-adds a step for it to `STEPS`, in the same pull request - with a `Behaviour-Harness:` trailer, as for
-any change to the harness - and a step for each reader the write must refuse.
+The writes so far are the ICLA submission form's. The form is open to anybody, so each step is made by the
+reader who is nobody, and what it must refuse is a post that is incomplete and one from another site. A
+route that writes adds its steps to `STEPS`, with a step for each reader it must refuse, and a
+`Behaviour-Harness:` trailer as for any change to the harness.
+
+What the app would send is caught and recorded as part of the step (`Mailbox`), not let out: the guard in
+`leaving.py` refuses a connection to a relay, and a relay is not what the step is about.
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import datetime
 import difflib
+import io
+import itertools
 import json
+import secrets
+import unittest.mock
 from typing import TYPE_CHECKING, Any
 
 import time_machine
@@ -40,10 +50,9 @@ import time_machine
 from tests.behaviour import executed, normalise, routes, world
 
 if TYPE_CHECKING:
-    import datetime
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterator
 
-WATCHED: tuple[str, ...] = ("/", "/api/me")
+WATCHED: tuple[str, ...] = ("/", "/api/me", "/api/submissions", "/submissions/3")
 """The GET answers asked again after every step, as every reader is answered: the pages the scenario's
 writes reach. The whole walk after each step would cost a walk a step."""
 
@@ -73,8 +82,46 @@ def _diff(name: str, before: str, after: str) -> list[str]:
 
 
 @dataclasses.dataclass
+class Mailbox:
+    """What the app would have sent, caught where it sends it: the relay is answered as having taken it, so
+    that the row a submission leaves says it was mailed. A step's mail is its own record of what a reader
+    of it would have been told, the attachments by name, type and size."""
+
+    sent: list[Any] = dataclasses.field(default_factory=list)
+
+    async def send(self, email: Any) -> bool:
+        self.sent.append(email)
+        return True
+
+    def taken(self) -> list[str]:
+        """What was sent since this was last asked, one block each, and start again."""
+        blocks = []
+        for email in self.sent:
+            attachments = [
+                f"  attachment: {part.get_filename()} {part.get_content_type()} {len(part.get_content())} bytes"
+                for part in email.iter_attachments()
+            ]
+            blocks.append(
+                "\n".join(
+                    [
+                        f"  to: {email['To']}",
+                        f"  reply-to: {email['Reply-To']}",
+                        f"  subject: {email['Subject']}",
+                        *attachments,
+                        "  body:",
+                        *(f"    {line}" for line in email.get_body().get_content().splitlines()),
+                    ]
+                )
+                + "\n"
+            )
+        self.sent.clear()
+        return blocks or ["  none\n"]
+
+
+@dataclasses.dataclass
 class Recorder:
     clients: world.Clients
+    mailbox: Mailbox = dataclasses.field(default_factory=Mailbox)
     _tables: str = ""
     _answers: dict[str, str] = dataclasses.field(default_factory=dict)
 
@@ -86,6 +133,7 @@ class Recorder:
         tables = await _rows(self.clients.app)
         sections = ["=== database", *_diff("database", self._tables, tables)]
         self._tables = tables
+        sections += ["=== mail sent", *self.mailbox.taken()]
         sections.append("=== GET answers that changed")
         for url in WATCHED:
             answer = await routes.ask_everyone(self.clients, url)
@@ -118,8 +166,75 @@ async def asked(client: Any, method: str, url: str, body: Any = None) -> str:
     )
 
 
-STEPS: tuple[Step, ...] = ()
-"""The writes, in the order they are made, each standing on the ones before it. None yet: see above."""
+async def posted(
+    client: Any, url: str, form: dict[str, str], files: dict[str, bytes] | None = None, **headers: str
+) -> str:
+    """One form post a step makes, as a browser makes it, and its answer, as recorded."""
+    from quart.datastructures import FileStorage
+
+    uploads = {
+        name: FileStorage(io.BytesIO(content), filename=f"{name}.bin") for name, content in (files or {}).items()
+    }
+    response = await client.post(url, form=form, files=uploads, headers=headers)
+    data = await response.get_data()
+    return f"POST {url}\n" + normalise.normalised(
+        f"status: {response.status_code}\n\n" + routes.body(response.content_type or "", data)
+    )
+
+
+ICLA_FIELDS: dict[str, Any] = {
+    "full_name": "Gus Example",
+    "family_first": False,
+    "public_name": "",
+    "postal_address": "3 Example Lane\nTestville",
+    "country": "Exampleland",
+    "email": "gus@example.org",
+    "apache_ids": ["gus"],
+    "notify_project": "arbustum",
+    "invitation": "",
+}
+SIGNED_PDF = b"%PDF-1.4\nsynthetic ICLA, signed in the PDF\n%%EOF\n"
+
+
+def _form(signing: str, fields: dict[str, Any] | None = None, **extra: str) -> dict[str, str]:
+    return {"fields": json.dumps(ICLA_FIELDS if fields is None else fields), "signing": signing, **extra}
+
+
+async def _icla_typed(scenario: Scenario) -> list[str]:
+    form = _form("typed", typedSignature="Gus Example", agreed="true")
+    return [await posted(scenario.clients.by_reader["anonymous"], "/icla/submit", form)]
+
+
+async def _icla_signed_pdf(scenario: Scenario) -> list[str]:
+    form = _form("signed-pdf")
+    return [await posted(scenario.clients.by_reader["anonymous"], "/icla/submit", form, {"pdf": SIGNED_PDF})]
+
+
+async def _icla_incomplete(scenario: Scenario) -> list[str]:
+    """Nothing filled in: refused, field by field, and nothing is kept or mailed."""
+    return [await posted(scenario.clients.by_reader["anonymous"], "/icla/submit", _form("typed", {}))]
+
+
+async def _icla_from_another_site(scenario: Scenario) -> list[str]:
+    """A complete submission from a page of another site: refused as such, and nothing is kept or mailed."""
+    form = _form("typed", typedSignature="Gus Example", agreed="true")
+    return [
+        await posted(scenario.clients.by_reader["anonymous"], "/icla/submit", form, Origin="https://elsewhere.example")
+    ]
+
+
+STEPS: tuple[Step, ...] = (
+    Step("icla-typed-signature", datetime.datetime(2025, 4, 2, 9, 0, tzinfo=datetime.UTC), _icla_typed),
+    Step("icla-signed-pdf", datetime.datetime(2025, 4, 2, 10, 0, tzinfo=datetime.UTC), _icla_signed_pdf),
+    Step("icla-refused-incomplete", datetime.datetime(2025, 4, 2, 10, 30, tzinfo=datetime.UTC), _icla_incomplete),
+    Step(
+        "icla-refused-from-another-site",
+        datetime.datetime(2025, 4, 2, 11, 0, tzinfo=datetime.UTC),
+        _icla_from_another_site,
+    ),
+)
+"""The writes, in the order they are made, each standing on the ones before it. The submissions they keep are
+3 and 4, after the two the fixture holds (`world.keep_the_submissions`)."""
 
 
 @dataclasses.dataclass
@@ -128,10 +243,36 @@ class Scenario:
     recorder: Recorder
 
 
+@contextlib.contextmanager
+def _pinned_for_the_steps(mailbox: Mailbox) -> Iterator[None]:
+    """What a step reaches that the clock and `random` do not pin. The mail the form sends goes to `mailbox`
+    and not to a relay. The folder a submission's files are kept in is drawn from `secrets`, which no seed
+    reaches, and is the only thing the form draws: it counts up instead, across the steps, since each step
+    leaves its folder behind in the one state directory."""
+    submission = world.the_module_holding("receive")
+    mail = world.the_module_holding("TOOL_SENDER")
+    forget = world.the_module_holding("icla_submit")
+    counter = itertools.count(1)
+    drawn = world.Instead(secrets, token_hex=lambda nbytes: f"{next(counter):0{2 * nbytes}x}")
+    forget.forget()
+    with (
+        unittest.mock.patch.object(submission, "secrets", drawn),
+        unittest.mock.patch.object(mail, "send", mailbox.send),
+    ):
+        yield
+
+
 async def run(scenario: Scenario) -> dict[str, bytes]:
     produced: dict[str, bytes] = {}
     if not STEPS:
         return produced
+    with _pinned_for_the_steps(scenario.recorder.mailbox):
+        await _run_steps(scenario, produced)
+    await world.sign_in_again(scenario.clients)
+    return produced
+
+
+async def _run_steps(scenario: Scenario, produced: dict[str, bytes]) -> None:
     await scenario.recorder.start()
     for step in STEPS:
         with time_machine.travel(step.at, tick=False):
@@ -144,5 +285,3 @@ async def run(scenario: Scenario) -> dict[str, bytes]:
                 sections = ["=== what the step asked", *requests, *await scenario.recorder.changes()]
             await world.assert_everyone_is_who_they_signed_in_as(scenario.clients)
         produced[f"scenarios/{step.name}.txt"] = normalise.normalised("\n".join(sections) + "\n").encode()
-    await world.sign_in_again(scenario.clients)
-    return produced

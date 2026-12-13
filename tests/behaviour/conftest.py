@@ -89,6 +89,7 @@ async def clients(running_app: Any, monkeypatch: pytest.MonkeyPatch) -> world.Cl
     normalise.name_the_directories(state_dir=str(config.get().base.state_dir_path))
     normalise.take_counts()
     clients = await world.log_in_everyone(running_app)
+    await world.keep_the_submissions()
     # The test login is the only thing that needs the end-to-end switch. Off again before anybody reads
     # anything, so that what is read is what production answers - the OAuth redirect for nobody signed
     # in, rather than the suite's stand-in for it, and a 404 from every /e2e route.

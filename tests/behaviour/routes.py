@@ -127,6 +127,12 @@ def _choices(rule: str, name: str, converter: str, values: Values) -> list[str] 
         return ["zz-unknown.css"]
     if rule == "/assets/<path:filename>":
         return [*values.assets, "bundled/zz-unknown.js"]
+    if name == "submission_id":
+        # the submissions the fixture keeps, and one it does not
+        return [*world.SUBMISSION_IDS, UNKNOWN_INT]
+    if name == "index":
+        # the first file kept for a submission, and a place no submission has
+        return ["0", UNKNOWN_INT]
     if converter == "IntegerConverter":
         return ["1", UNKNOWN_INT]
     by_name: dict[str, list[str]] = {

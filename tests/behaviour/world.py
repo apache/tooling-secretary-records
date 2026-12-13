@@ -50,6 +50,10 @@ STATIC_ASSETS = pathlib.Path(__file__).resolve().parent / "static-assets"
 whether or not `make build` has run in the checkout - a build names its bundles by content hash."""
 
 
+SUBMISSION_IDS = ("1", "2")
+"""The ids of the submissions the fixture keeps (`keep_the_submissions`), which the walk asks the pages of one for."""
+
+
 @dataclasses.dataclass(frozen=True)
 class Reader:
     """Somebody reading the app, as the session OAuth would give them."""
@@ -179,7 +183,7 @@ def pin_the_assets(monkeypatch: Any) -> None:
     moving the page shell's helpers moves nothing here."""
     import app.client as client
 
-    monkeypatch.setattr(_the_module_holding("_MANIFEST_PATH"), "_MANIFEST_PATH", str(STATIC_ASSETS / "manifest.json"))
+    monkeypatch.setattr(the_module_holding("_MANIFEST_PATH"), "_MANIFEST_PATH", str(STATIC_ASSETS / "manifest.json"))
     monkeypatch.setattr(client.CLIENT, "static_folder", str(STATIC_ASSETS))
 
 
@@ -191,7 +195,7 @@ class _Stopped:
         return 1000.0
 
 
-class _Instead:
+class Instead:
     """A module, with some of its functions answered otherwise."""
 
     def __init__(self, module: Any, **instead: Any) -> None:
@@ -201,7 +205,7 @@ class _Instead:
         return self._instead[name] if name in self._instead else getattr(self._module, name)
 
 
-def _the_module_holding(name: str) -> Any:
+def the_module_holding(name: str) -> Any:
     """The one module of app/ that holds `name`, wherever it has moved to - found by what it holds rather
     than imported by its path, so that moving it into a package moves nothing here. Loud where none or
     several do: a pin that finds nothing to pin pins nothing."""
@@ -224,11 +228,11 @@ def pin_the_server_status(monkeypatch: Any) -> None:
     Pinned once the app has imported its routes."""
     import platform
 
-    status = _the_module_holding("_STARTED_AT")
+    status = the_module_holding("_STARTED_AT")
     monkeypatch.setattr(status, "_STARTED_AT", NOW)
     monkeypatch.setattr(status, "_STARTED", _Stopped.monotonic())
     monkeypatch.setattr(status, "time", _Stopped)
-    monkeypatch.setattr(status, "platform", _Instead(platform, python_version=lambda: PYTHON_VERSION))
+    monkeypatch.setattr(status, "platform", Instead(platform, python_version=lambda: PYTHON_VERSION))
 
 
 SEED = 0
@@ -240,3 +244,61 @@ def seed_the_shuffle() -> None:
     import random
 
     random.seed(SEED)
+
+
+FIXTURE_PDF = b"%PDF-1.4\nsynthetic ICLA for the behaviour record\n%%EOF\n"
+FIXTURE_SIGNATURE = b"-----BEGIN PGP SIGNATURE-----\n\nc3ludGhldGlj\n-----END PGP SIGNATURE-----\n"
+
+
+async def keep_the_submissions() -> None:
+    """Two submissions the form kept, with their files: one mailed and typed, one not mailed and signed with
+    PGP, so that the queue and the page of one are asked something. Synthetic, as everything here is.
+
+    Inserted rather than received: what the form does to receive one is the write scenarios' to record, and
+    a submission made through it here would be startup, which every part depends on without running."""
+    from app import config, db
+
+    root = config.get().base.state_dir_path / "icla"
+    kept = (
+        (
+            "fixture-typed",
+            {"icla.pdf": FIXTURE_PDF},
+            db.IclaSubmission(
+                received_at=NOW - datetime.timedelta(days=2),
+                full_name="Fay Example",
+                postal_address="1 Example Street\nTestville",
+                country="Exampleland",
+                email="fay@example.org",
+                apache_ids="fay",
+                notify_project="arbustum",
+                signing="typed",
+                typed_signature="Fay Example",
+                remote_address="192.0.2.1",
+                files="icla.pdf",
+                folder="fixture-typed",
+                mailed=True,
+            ),
+        ),
+        (
+            "fixture-pgp",
+            {"icla-signed.pdf": FIXTURE_PDF, "icla-signed.pdf.asc": FIXTURE_SIGNATURE},
+            db.IclaSubmission(
+                received_at=NOW - datetime.timedelta(days=1),
+                full_name="Hal Example",
+                postal_address="2 Example Road\nTestville",
+                country="Exampleland",
+                email="hal@example.org",
+                signing="pgp",
+                files="icla-signed.pdf,icla-signed.pdf.asc",
+                folder="fixture-pgp",
+                mailed=False,
+            ),
+        ),
+    )
+    for folder, files, _ in kept:
+        (root / folder).mkdir(parents=True)
+        for name, content in files.items():
+            (root / folder / name).write_bytes(content)
+    async with db.session() as session:
+        session.add_all(row for _, _, row in kept)
+        await session.commit()
