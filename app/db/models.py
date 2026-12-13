@@ -42,7 +42,7 @@ class DBBase(SQLModel, registry=create_registry()):
 class IclaSubmission(DBBase, table=True):
     """An ICLA as the submission form received it (REQUIREMENTS.md, F-101): the fields the submitter wrote,
     how they signed, and the files kept for it under the state directory. Personal data: the secretarial
-    roles' alone, and not in the admin data browser (`app.admin.routes.NOT_BROWSABLE`)."""
+    roles' alone. The admin data browser shows only the columns that hold none (`app.admin.routes.BROWSABLE`)."""
 
     id: int | None = sqlmodel.Field(default=None, primary_key=True)
     received_at: datetime.datetime = sqlmodel.Field(

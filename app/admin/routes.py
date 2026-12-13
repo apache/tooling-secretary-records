@@ -70,12 +70,17 @@ async def server_status() -> str:
     )
 
 
-BROWSABLE: Final[dict[str, tuple[str, ...]]] = {}
+BROWSABLE: Final[dict[str, tuple[str, ...]]] = {
+    # when a submission arrived, how it was signed, and whether its mail went out: what an admin needs to see
+    # that the form works. Nothing the submitter wrote or signed, and nothing about who or from where.
+    "iclasubmission": ("id", "received_at", "signing", "mailed", "sending", "notify_project"),
+}
 """Each table an admin may browse, with the columns shown. Name no column holding personal data: a
 name, an address, anything from a document."""
 
-NOT_BROWSABLE: Final[frozenset[str]] = frozenset({"iclasubmission"})
-"""The tables deliberately kept out of the browser, because what they hold is the secretarial team's."""
+NOT_BROWSABLE: Final[frozenset[str]] = frozenset()
+"""The tables deliberately kept out of the browser altogether, because every column of them is the secretarial
+team's. None now: a table with personal columns is browsable by the columns that are not."""
 
 
 @ADMIN.route("/data")

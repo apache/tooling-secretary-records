@@ -10,7 +10,9 @@
 
 {% block content %}
   {% if not tables %}
-    <p data-testid="no-tables">The database has no tables yet.</p>
+    <p data-testid="no-tables">
+      No table is open to browse. The tables of this tool hold personal data, which only the secretarial team reads.
+    </p>
   {% else %}
     <nav class="mb-3" aria-label="Tables">
       {% for name in tables %}
