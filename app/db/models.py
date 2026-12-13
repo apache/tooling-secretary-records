@@ -71,3 +71,7 @@ class IclaSubmission(DBBase, table=True):
     """A random name, not the row's id: SQLite gives an id again after the newest row is deleted."""
     mailed: bool = False
     """Whether the mail to the Secretary was handed to the relay."""
+    sending: bool = False
+    """Whether the mail is being sent now: set when the row is kept, and cleared when the relay has answered,
+    either way. A row that is still sending long after it was received is one whose process died between the
+    two (`app.icla.submission.mail_state`)."""

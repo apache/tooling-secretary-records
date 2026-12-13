@@ -78,7 +78,12 @@ async def submission(submission_id: int) -> Any:
     kept = [(name, _is_there(row, name)) for name in _kept(row)]
     response = await quart.make_response(
         await quart.render_template(
-            "submission.html", row=row, signing=SIGNINGS.get(row.signing, row.signing), kept=kept, files=FILES
+            "submission.html",
+            row=row,
+            mail=icla_submission.mail_state(row),
+            signing=SIGNINGS.get(row.signing, row.signing),
+            kept=kept,
+            files=FILES,
         )
     )
     response.headers["Cache-Control"] = _PRIVATE

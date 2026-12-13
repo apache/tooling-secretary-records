@@ -8,7 +8,8 @@ export interface Submission {
   email: string;
   notifyProject: string;
   signing: string;
-  mailed: boolean;
+  /** What is known of the mail to the Secretary: `sent`, `sending` (on its way), or `not-sent`. */
+  mail: string;
 }
 
 export interface Submissions {

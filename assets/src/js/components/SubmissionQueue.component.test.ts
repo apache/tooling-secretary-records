@@ -15,7 +15,7 @@ const row = (id: number, changed: Partial<Submission> = {}): Submission => ({
   email: `person${id}@example.org`,
   notifyProject: '',
   signing: 'typed',
-  mailed: true,
+  mail: 'sent',
   ...changed
 });
 
@@ -65,13 +65,20 @@ describe('SubmissionQueue', () => {
     expect(second.textContent).not.toContain(', for');
   });
 
-  it('marks a submission whose mail was not sent, and only that one, with the chip the book gives it', async () => {
-    render(SubmissionQueue, { api: answering(queue([row(2, { mailed: false }), row(1)])) });
+  it('marks a submission whose mail is not sent, and only that one, with the chip the book gives it', async () => {
+    render(SubmissionQueue, { api: answering(queue([row(2, { mail: 'not-sent' }), row(1)])) });
 
     await waitFor(() => expect(rowsOnScreen()).toHaveLength(2));
     const [unsent, sent] = rowsOnScreen();
     expect(unsent.querySelector('.bat-chip-awaiting')?.textContent).toContain('needs manual follow-up');
     expect(sent.querySelector('.bat-chip')).toBeNull();
+  });
+
+  it('gives no chip to a mail that is on its way: that is as it should be, and a chip would say it is not', async () => {
+    render(SubmissionQueue, { api: answering(queue([row(2, { mail: 'sending' }), row(1)])) });
+
+    await waitFor(() => expect(rowsOnScreen()).toHaveLength(2));
+    expect(screen.queryByText('needs manual follow-up')).toBeNull();
   });
 
   it('shows what the submitter wrote as text, not as markup', async () => {

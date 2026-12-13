@@ -22,9 +22,14 @@ the project they asked to notify. The up and down arrow keys move from row to
 row, and Enter opens the one you are on.
 
 A row that says *needs manual follow-up* is a submission whose mail to the
-Secretary is not recorded as sent. A submission that arrived a moment ago has the
-chip until its mail goes out. If it stays, nobody has been told about it: it is
-in the queue and nowhere else. Open it, and work from the page.
+Secretary is not recorded as sent, and none is on its way: the relay refused it,
+or was not there. Nobody has been told about it, so it is in the queue and
+nowhere else. Open it, and work from the page. A submission that arrived a
+moment ago and has no chip is one whose mail is still going out. If it has not
+gone after ten minutes, the row says it was not sent. That can also be a mail that
+went out when the tool could not record it: check the mailbox before you follow
+up. The queue shows what was true when the page loaded, so reload it to see a mail
+that has failed since.
 
 A row opens the page of that submission. It has everything the submitter wrote,
 including the postal address, how and when they signed, and the files kept for

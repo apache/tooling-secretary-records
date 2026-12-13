@@ -20,8 +20,10 @@ mailed to the Secretary - kept first, so that a mail that cannot be sent loses n
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import datetime
+import enum
 import logging
 import os
 import re
@@ -41,10 +43,36 @@ if TYPE_CHECKING:
 
 _LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 
+MAIL_GRACE: Final[datetime.timedelta] = datetime.timedelta(minutes=10)
+"""How long a mail may be on its way before the row says it was not sent. The relay is given 30 s
+(`app.mail`), so a row that is still sending after this was left so by a process that died."""
+
 MAX_PDF: Final[int] = 10 * 1024 * 1024
 MAX_SIGNATURE: Final[int] = 64 * 1024
 _PGP_SIGNATURE: Final[bytes] = b"-----BEGIN PGP SIGNATURE-----"
 _SPACES: Final[re.Pattern[str]] = re.compile(r"\s+")
+
+
+class MailState(enum.StrEnum):
+    SENT = "sent"
+    """The relay took the mail."""
+    SENDING = "sending"
+    """The mail is on its way: the row was kept moments ago, and the relay has not answered."""
+    NOT_SENT = "not-sent"
+    """No mail is recorded as sent, and none is on its way: the relay refused it, was not there, or the process
+    that was sending it died. The submission is in the queue and nowhere else."""
+
+
+def mail_state(row: db.IclaSubmission, now: datetime.datetime | None = None) -> MailState:
+    """What the row can say about the mail to the Secretary. A row sends from the moment it is kept to the
+    moment the relay answers, and says so for `MAIL_GRACE`: after that it is as if it had failed."""
+    if row.mailed:
+        return MailState.SENT
+    age = (now or datetime.datetime.now(datetime.UTC)) - row.received_at
+    # a row dated in the future is one the clock has stepped back from: it is not trusted to be on its way
+    if row.sending and datetime.timedelta(0) <= age < MAIL_GRACE:
+        return MailState.SENDING
+    return MailState.NOT_SENT
 
 
 @dataclasses.dataclass(frozen=True)
@@ -191,6 +219,7 @@ async def receive(fields: IclaFields, signed: Signed, today: datetime.date | Non
         remote_address=signed.remote_address if signed.signing == Signing.TYPED else None,
         files=",".join(files),
         folder=_write(files),
+        sending=True,
     )
     try:
         async with db.session() as session:
@@ -201,11 +230,26 @@ async def receive(fields: IclaFields, signed: Signed, today: datetime.date | Non
         # a folder no row names is nobody's to find: gone with the row that would have named it
         shutil.rmtree(_root() / row.folder, ignore_errors=True)
         raise
+    # The submission is kept, so its mail is finished whether or not the request that made it is still there: a
+    # submitter who closes the tab while the relay is slow cancels the request, and a cancelled send would leave
+    # the row sending and the mail unsent. The task is held here, since the loop keeps no strong reference.
+    delivery = asyncio.ensure_future(_deliver(row, signed, files))
+    DELIVERIES.add(delivery)
+    delivery.add_done_callback(DELIVERIES.discard)
+    return await asyncio.shield(delivery)
+
+
+DELIVERIES: set[asyncio.Future[db.IclaSubmission]] = set()
+
+
+async def _deliver(row: db.IclaSubmission, signed: Signed, files: dict[str, bytes]) -> db.IclaSubmission:
+    """Mail the submission that was kept, and record what the relay said, either way."""
     try:
         row.mailed = await mail.send(_message(row, signed, files))
     except Exception:
         _LOGGER.exception("could not mail ICLA submission %s; it is kept", row.id)
         row.mailed = False
+    row.sending = False
     async with db.session() as session:
         session.add(row)
         await session.commit()
