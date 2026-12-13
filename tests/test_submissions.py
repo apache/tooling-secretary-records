@@ -21,12 +21,14 @@ them, what a list row carries and a page adds, and which file a request can reac
 from __future__ import annotations
 
 import datetime
+import html
 from typing import Any
 
 import pytest
 import sqlmodel
 
 from app import config, db, mail
+from app.api.routes import submissions as api_submissions
 from app.icla import submission
 from app.icla.fields import IclaFields, Signing
 from tests.test_icla import FIELDS, PDF, SIGNATURE
@@ -81,8 +83,12 @@ async def test_only_the_secretarial_roles_read_a_submission_and_an_admin_does_no
     for roles in ("", "admin"):
         refused = await (await authenticated_client("outsider", roles)).get(url)
         assert refused.status_code == 403, roles or "no role"
-        assert "Lovelace" not in await refused.get_data(as_text=True)
-    assert (await running_app.test_client().get(url)).status_code != 200
+        # a page says it in the HTML of its 403 page, escaped
+        assert "Only users with role 'secretary', 'assistant_secretary' or 'secretarial_team' can read" in (
+            html.unescape(await refused.get_data(as_text=True))
+        )
+    # nobody signed in is sent to sign in: the API answers 401, and a page redirects to the login
+    assert (await running_app.test_client().get(url)).status_code == (401 if url.startswith("/api/") else 302)
 
 
 # --- the list ----------------------------------------------------------------------------------------------
@@ -109,9 +115,7 @@ async def test_the_list_is_newest_first_and_a_row_carries_what_finds_it_and_noth
     assert ADDRESS not in text and "203.0.113.7" not in text, "the postal address and the signature are the page's"
 
 
-@pytest.mark.parametrize(
-    ("asked", "shown"), [("1", 1), ("0", 1), ("-5", 1), ("2", 2), ("9999", 3), ("many", 3), ("", 3)]
-)
+@pytest.mark.parametrize(("asked", "shown"), [("1", 1), ("0", 1), ("-5", 1), ("2", 2), ("many", 3), ("", 3)])
 async def test_the_list_is_cut_to_the_number_asked_within_bounds_and_says_how_many_there_are(
     authenticated_client, monkeypatch, asked, shown
 ) -> None:
@@ -123,6 +127,29 @@ async def test_the_list_is_cut_to_the_number_asked_within_bounds_and_says_how_ma
     ).get_json()
 
     assert (len(body["submissions"]), body["total"]) == (shown, 3)
+
+
+async def test_the_list_never_runs_past_its_cap_whatever_is_asked(authenticated_client, monkeypatch) -> None:
+    for number in range(3):
+        await _receive(monkeypatch, full_name=f"Person {number}")
+    monkeypatch.setattr(api_submissions, "MAX_LIMIT", 2)
+    client = await authenticated_client("ada", "secretary")
+
+    for asked in ("9999", "99999999999999999999999"):
+        body = await (await client.get(f"/api/submissions?limit={asked}")).get_json()
+        assert (len(body["submissions"]), body["total"]) == (2, 3), asked
+
+
+async def test_rows_that_arrived_together_are_newest_first_by_the_order_they_were_kept(
+    authenticated_client, monkeypatch
+) -> None:
+    at = datetime.datetime(2026, 12, 14, 9, 30, tzinfo=datetime.UTC)
+    for name in ("First Kept", "Second Kept", "Third Kept"):
+        await _receive(monkeypatch, at=at, full_name=name)
+
+    body = await (await (await authenticated_client("ada", "secretary")).get("/api/submissions")).get_json()
+
+    assert [row["fullName"] for row in body["submissions"]] == ["Third Kept", "Second Kept", "First Kept"]
 
 
 async def test_an_empty_queue_is_an_empty_list(authenticated_client) -> None:
@@ -167,6 +194,8 @@ async def test_a_submission_that_was_not_mailed_says_so_with_the_chip_of_the_boo
 
     assert 'data-testid="not-mailed"' in page
     assert "bat-chip-awaiting" in page and "needs manual follow-up" in page
+    # all the row knows is that no mail was recorded: a mail still on its way looks the same for a moment
+    assert "is not recorded as sent" in page and "may still be on its way" in page
 
 
 async def test_what_the_submitter_wrote_is_escaped(authenticated_client, monkeypatch) -> None:
@@ -186,6 +215,30 @@ async def test_a_submission_that_is_not_there_is_a_404(authenticated_client, mon
 
     assert (await client.get("/submissions/999")).status_code == 404
     assert (await client.get("/submissions/999/files/0")).status_code == 404
+
+
+@pytest.mark.parametrize("suffix", ["", "/files/0"])
+async def test_an_id_no_database_could_hold_names_no_submission(authenticated_client, monkeypatch, suffix) -> None:
+    await _receive(monkeypatch)
+    client = await authenticated_client("ada", "secretary")
+
+    for number in ("9223372036854775808", "99999999999999999999999"):
+        assert (await client.get(f"/submissions/{number}{suffix}")).status_code == 404, number
+
+
+async def test_a_file_that_is_gone_from_the_disk_is_listed_as_missing_and_not_linked(
+    authenticated_client, monkeypatch
+) -> None:
+    client = await authenticated_client("ada", "secretary")
+    row = await _receive(monkeypatch, signing=Signing.PGP)
+    (config.get().base.state_dir_path / "icla" / row.folder / "icla-signed.pdf.asc").unlink()
+
+    page = await (await client.get(f"/submissions/{row.id}")).get_data(as_text=True)
+
+    assert f"/submissions/{row.id}/files/0" in page, "the file that is there is a link"
+    assert f"/submissions/{row.id}/files/1" not in page, "the one that is gone is not"
+    assert "missing: the file is not where it was kept" in page
+    assert (await client.get(f"/submissions/{row.id}/files/1")).status_code == 404
 
 
 async def test_what_is_read_is_not_kept_by_a_cache(authenticated_client, monkeypatch) -> None:

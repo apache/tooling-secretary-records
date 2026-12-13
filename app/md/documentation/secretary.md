@@ -21,8 +21,9 @@ the project they asked to notify. The up and down arrow keys move from row to
 row, and Enter opens the one you are on.
 
 A row that says *needs manual follow-up* is a submission whose mail to the
-Secretary was not sent, so nobody has been told about it: it is in the queue and
-nowhere else. Open it, and work from the page.
+Secretary is not recorded as sent. A submission that arrived a moment ago has the
+chip until its mail goes out. If it stays, nobody has been told about it: it is
+in the queue and nowhere else. Open it, and work from the page.
 
 A row opens the page of that submission. It has everything the submitter wrote,
 including the postal address, how and when they signed, and the files kept for

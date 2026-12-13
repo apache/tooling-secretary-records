@@ -48,7 +48,7 @@ test('a submission the form kept is in the queue, opens as a page, and the reade
   await expect(page).toHaveURL(/\/submissions\/\d+$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`ICLA from ${name}`);
   await expect(page.getByText('12 St James Square')).toBeVisible();
-  await expect(page.getByTestId('not-mailed')).toContainText('The mail to the Secretary was not sent');
+  await expect(page.getByTestId('not-mailed')).toContainText('The mail to the Secretary is not recorded as sent');
   await page.screenshot({ path: 'screenshots/submission.png', fullPage: true });
 
   // the kept PDF opens in the browser, from the session of the reader and from nobody else

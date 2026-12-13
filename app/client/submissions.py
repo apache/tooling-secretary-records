@@ -50,11 +50,19 @@ _PRIVATE = "private, no-store"
 
 
 async def _row(submission_id: int) -> db.IclaSubmission:
+    # the route takes any run of digits, and SQLite holds a signed 64-bit integer: a larger one names nothing
+    if submission_id >= 2**63:
+        quart.abort(404, description="No such submission")
     async with db.session() as session:
         row = await session.get(db.IclaSubmission, submission_id)
     if row is None:
         quart.abort(404, description="No such submission")
     return row
+
+
+def _is_there(row: db.IclaSubmission, name: str) -> bool:
+    path = icla_submission.kept_file(row, name)
+    return path is not None and path.is_file()
 
 
 def _kept(row: db.IclaSubmission) -> list[str]:
@@ -66,7 +74,8 @@ def _kept(row: db.IclaSubmission) -> list[str]:
 @require_role(*SECRETARIAL_ROLES, to="read a submission")
 async def submission(submission_id: int) -> Any:
     row = await _row(submission_id)
-    kept = _kept(row)
+    # a file the row names may be gone from the disk: it is listed as missing rather than as a link to a 404
+    kept = [(name, _is_there(row, name)) for name in _kept(row)]
     response = await quart.make_response(
         await quart.render_template(
             "submission.html", row=row, signing=SIGNINGS.get(row.signing, row.signing), kept=kept, files=FILES
