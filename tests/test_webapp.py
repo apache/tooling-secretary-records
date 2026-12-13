@@ -111,7 +111,9 @@ async def test_an_admin_sees_the_server_status_and_the_data_browser(authenticate
     text = await status.get_data(as_text=True)
     assert "0003" in text
     # the sidebar reaches the data browser, and the page carries no second link to it
-    assert text.count('href="/admin/data"') == 1
+    sidebar = text[text.index('<nav id="app-sidebar"') : text.index("</nav>")]
+    assert 'href="/admin/data"' in sidebar
+    assert 'href="/admin/data"' not in text.replace(sidebar, "")
 
     browser = await client.get("/admin/data")
     assert browser.status_code == 200

@@ -12,7 +12,7 @@ uploading the PDF with a detached PGP signature of it.
 Each one is mailed to `secretary@apache.org` with the ICLA attached, as an
 emailed ICLA arrives: replying goes to the submitter. A typed signature says,
 in the mail, the name typed, when, and from which address. The mail comes from
-`Secretary Records <donotreply@apache.org>`, whoever is signed in. Neither the PDF
+`Secretary Records <donotreply@apache.org>`; no office title or team name signs it. Neither the PDF
 signature nor the PGP signature is checked yet.
 
 ## The queue
@@ -27,7 +27,8 @@ A row that says *needs manual follow-up* is a submission whose mail to the
 Secretary is not recorded as sent, and none is on its way: the relay refused it,
 was not there, or none is configured. Nobody has been told about it, so it is in
 the queue and nowhere else. Open it, and work from the page. A row with no chip
-is a submission whose mail went out, or is still going out: its page says which.
+is a submission whose mail went out, or is still going out: its page says so
+while it is still going out.
 If it has not gone after ten minutes, the row shows *needs manual follow-up*.
 That can also be a mail that went out when the tool could not record it: check
 the mailbox before you follow up. The queue shows what was true when the page

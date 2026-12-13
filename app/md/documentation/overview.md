@@ -11,4 +11,5 @@ the ones marked *yours* are the roles you hold.
 ## Who can see what
 
 The queue holds personal data, so only the Secretary, the Assistant Secretary
-and the secretarial team can see it. ASF members at large have no access.
+and the secretarial team can see it (and, on a dev instance, an admin acting as
+one of them). ASF members at large have no access.
