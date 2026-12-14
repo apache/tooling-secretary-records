@@ -54,3 +54,13 @@ icla:
   # the Roster's list of PMCs and podlings the form offers; leave it out to offer a text field alone
   # projects_url: https://agenda.apache.org/api/roster/projects
   submissions_per_hour: 5                       # from one address; default: 5
+
+# The files of record this tool reads, each in an svn working copy the host keeps current (Puppet checks it
+# out and updates it). Leave a file out and nothing that reads it answers.
+# records:
+#   iclas_txt: /x1/secretary-records/wc/officers/iclas.txt   # foundation/officers/iclas.txt; default: none
+
+# Where the directory answers: it asks every account's public name (GET /api/public-names) with a JWT it
+# signs, and its keys are read at this url. Leave it out and no service may call this one.
+# directory:
+#   url: https://directory.apache.org                        # https, or http to 127.0.0.1 only

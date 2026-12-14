@@ -15,9 +15,12 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""The JSON API the Svelte islands talk to. Every route is under /api and needs a session."""
+"""The JSON API the Svelte islands talk to. Every route is under /api and needs a session - but a route another
+service calls (`asfauthz.quart.api.callable_only_by`), which needs that service's JWT and is refused to any
+session."""
 
 import quart
+from asfauthz.quart import service_callers
 
 from app import access
 
@@ -26,6 +29,12 @@ API = quart.Blueprint("api", __name__, url_prefix="/api")
 
 @API.before_request
 async def check_authentication() -> None:
+    view = quart.current_app.view_functions.get(quart.request.endpoint or "")
+    if getattr(view, "services_only", False):
+        # before a session is read: a reader is refused whoever they are
+        if await service_callers.caller_or_abort(view) is None:
+            quart.abort(403, description="only a service may call this route")
+        return
     # Signed in, at least; each route then says which roles it wants with `require_role`.
     await access.user_or_abort()
 
