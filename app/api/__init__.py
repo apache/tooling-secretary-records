@@ -17,7 +17,8 @@
 
 """The JSON API the Svelte islands talk to. Every route is under /api and needs a session - but a route another
 service calls (`asfauthz.quart.api.callable_only_by`), which needs that service's JWT and is refused to any
-session."""
+session. `asfauthz.quart.api.callable_by` - a session or a service - is not read here: a route marked with it still
+wants a session."""
 
 import quart
 from asfauthz.quart import service_callers

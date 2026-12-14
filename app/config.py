@@ -160,7 +160,8 @@ class RecordsConfig(pydantic.BaseModel):
 
 
 class AppConfig(pydantic.BaseModel):
-    # an error names the field and why, not the value: a url may hold a password, and the error reaches the log
+    # an error names the field and why, without pydantic's copy of the value: a url may hold a password, and the error
+    # reaches the log. A validator's own message may still quote it (`asfauthz.quart.service_settings.origin` does).
     model_config = pydantic.ConfigDict(hide_input_in_errors=True)
 
     base: BaseConfig = BaseConfig()

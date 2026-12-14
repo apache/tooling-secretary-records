@@ -20,42 +20,36 @@ for the account in `public_ldap_people.json`, as Whimsy's `Person#public_name` t
 
 A line is `uid:legal name:public name:email:form`, with `notinavail` for somebody with no account. Only the uid and the
 public name are taken; the legal name and the address stay in the file, and nothing here logs or answers what a line
-holds but those two. Read as Whimsy reads it (`ASF::ICLA.each`): a line ends at a newline alone - `splitlines` would
-also end one at U+2028 and the like, which in a legal name would shift its end into the uid - and the last line naming
-an account is the one that counts.
+holds but those two. Read with Whimsy's own expression (`ASF::ICLA.each`, `_LINE`), so that the directory's file is
+Whimsy's: a uid of ASCII letters, digits, `_` and `-` at the very start of a line, which ends at a newline alone -
+`splitlines` would also end one at U+2028 and the like, which in a legal name would shift its end into the uid - and the
+public name as written, spaces and all, empty included. The last line naming an account is the one that counts.
 
-The reading is BAT's `app.secretary_records.iclas.accounts_in` (apache/tooling-agenda), cut down to the public names;
-BAT keeps its own for what it matches until those calls move here too.
+BAT keeps a reading of its own (`app.secretary_records.iclas`, apache/tooling-agenda) for what it matches, until those
+calls move here too.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+import re
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     import pathlib
 
-_NOT_AN_ACCOUNT = "notinavail"
+_NOT_AN_ACCOUNT: Final = "notinavail"
 """What the file puts in the account column for somebody who has none."""
 
-_FIELDS = 5
-"""uid, legal name, public name, email, form on file."""
+_LINE: Final = re.compile(r"^([-A-Za-z0-9_]+):(.*?):(.*?):(.*?):(.*)", re.MULTILINE)
+"""A line naming somebody, as Whimsy scans the file: Ruby's `\\w` is ASCII, and `.` stops at a newline alone."""
 
 
 def public_names_in(text: str) -> dict[str, str]:
-    """The public name of each account `text` names, by uid: from the last line naming it, and none where that line
-    gives none - the directory then publishes LDAP's name. A comment, a short line and a line with no account are
-    walked past."""
-    named: dict[str, str] = {}
-    for line in text.split("\n"):
-        line = line.removesuffix("\r")
-        if line.startswith("#") or line.count(":") < _FIELDS - 1:
-            continue
-        uid, _legal, public = (field.strip() for field in line.split(":")[:3])
-        if uid and uid != _NOT_AN_ACCOUNT:
-            named[uid] = public
-    return {uid: name for uid, name in named.items() if name}
+    """The public name of each account `text` names, by uid, from the last line naming it, as written. A line the
+    expression does not match - a comment, a short line, an indented one, a uid outside ASCII - and a line with no
+    account are walked past."""
+    return {found[1]: found[3] for found in _LINE.finditer(text) if found[1] != _NOT_AN_ACCOUNT}
 
 
 async def public_names(path: pathlib.Path) -> dict[str, str]:
