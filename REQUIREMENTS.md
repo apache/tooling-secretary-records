@@ -21,6 +21,11 @@ Each requirement carries a tag:
 - **change**: the current behaviour exists but must be done differently.
 - **new**: requested by the Secretary; not in the current tool.
 
+The work is tracked in
+[issue #49](https://github.com/apache/tooling-secretary-records/issues/49).
+Its place in the migration is phase 4 of `plan.md` in
+[apache/tooling-migration](https://github.com/apache/tooling-migration).
+
 ---
 
 ## 1. Purpose and scope
@@ -61,7 +66,8 @@ it serves.
   the role of the logged-in operator.
 - **R-3 (new)** Roles come from `committee-info.txt` (the Secretary and
   Assistant Secretary offices) and from a configured list for the secretarial
-  team, in the same way BAT derives `Role.SECRETARY`.
+  team, in the same way BAT derives `Role.SECRETARY`. Where the holders come
+  from is open: [issue #43](https://github.com/apache/tooling-secretary-records/issues/43).
 
 ---
 
@@ -358,6 +364,9 @@ unfinished demo of a submitter-facing form at `www/project/icla/`
     which the work item flags the same way it does today.
   - The same generated list feeds the online submission form (F-101) and
     the invitation form (F-110), so all three agree on the vocabulary.
+    Today the roster serves the list at `/api/roster/projects`, and the online
+    form reads it from there. It keeps the last list when the roster cannot be
+    read.
 - **F-101 (new)** The tool offers an online submission form, reached from
   the invitation link in section 3.13 or from the public page. It collects
   the ICLA fields with validation, produces the agreement for the submitter
@@ -465,7 +474,7 @@ Mirrors the Board Agenda Tool so that the Tooling team can maintain both.
 
 | Layer | Requirement |
 |---|---|
-| Language | Python 3.12+; no Ruby. The current tool's Ruby, Wunderbar and ruby2js stack is not maintainable by Tooling or Infra. |
+| Language | Python 3.14+; no Ruby. The current tool's Ruby, Wunderbar and ruby2js stack is not maintainable by Tooling or Infra. |
 | Web framework | Quart (async) via `asfquart`; routes under `app/api/routes/`, pages under `app/client/`, admin under `app/admin/`. |
 | Authentication | ASF OAuth through `asfquart`; no passwords held by the app. A dev-only test login route for end-to-end tests, as BAT's `/e2e/login/<uid>`. |
 | Authorisation | Role enum derived from LDAP and `committee-info.txt`; `require_role` on every mutating route. |
@@ -486,7 +495,7 @@ Mirrors the Board Agenda Tool so that the Tooling team can maintain both.
 | Tests | pytest with coverage; vitest logic and component suites; Playwright end-to-end against a fixture mail corpus; the quality ratchet and pre-commit hooks from BAT; CI on every PR. |
 | Development | Devcontainer and Compose with everything containerised; `make` targets matching BAT's; synthetic fixtures so a dev instance never holds production data. |
 | Deployment | Puppet-managed hosts pulling from the repository, systemd `pipservice` unit, dev and prod instances, listening on localhost behind the Infra proxy. |
-| Repository | `apache/tooling-secretary` (name to be confirmed), Apache License 2.0, `.asf.yaml` notifications to Tooling, all ASF members with push access as for BAT. |
+| Repository | `apache/tooling-secretary-records`, Apache License 2.0, `.asf.yaml` notifications to Tooling, all ASF members with push access as for BAT. |
 
 ---
 
@@ -552,12 +561,17 @@ open questions, kept here with their numbers so references stay valid.
 ## 9. Open questions
 
 2. Which of the related CGI tools move into the replacement, and which are
-   retired or moved elsewhere?
+   retired or moved elsewhere? Tracked in
+   [issue #53](https://github.com/apache/tooling-secretary-records/issues/53).
 3. Retention policy for raw mail, derived files and OCR text, given the
-   personal data they hold.
+   personal data they hold. Tracked in
+   [issue #51](https://github.com/apache/tooling-secretary-records/issues/51).
 4. Mail delivery path into the tool: pipe from the relay, LMTP, or IMAP
-   polling of the existing archive.
+   polling of the existing archive. Tracked in
+   [tooling-migration#17](https://github.com/apache/tooling-migration/issues/17).
 8. Record-change events (F-64, F-112, F-114) and the invitation record
    (F-110): transport, schema and the consumer on the roster and directory
    side are to be defined together with the Board Agenda Tool's split, so
    the tools emit and read the same kind of event.
+   Tracked in
+   [issue #50](https://github.com/apache/tooling-secretary-records/issues/50).
