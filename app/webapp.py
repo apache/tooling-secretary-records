@@ -27,6 +27,7 @@ import asfquart
 import asfquart.base as base
 import asfquart.generics
 import quart_schema
+from asfauthz.quart import bearer_token, service_callers
 
 from app import access, db, oauth_endpoint, security_headers
 from app.models.role import DOCUMENTATION_ROLES
@@ -124,6 +125,10 @@ def create_app(
         token_file = str((app_config.base.state_dir_path / "apptoken.txt").absolute())
 
     quart_app = asfquart.construct("secretary_records", app_dir, cfg_file, token_file)
+    # another service calls this one with a JWT it signs, checked against the keys it publishes; a Bearer token is
+    # no login here
+    bearer_token.install(quart_app)
+    service_callers.install(quart_app)
     oauth_endpoint.install(quart_app)
 
     # asfquart defaults the session cookie to SameSite=Strict, which makes the browser withhold

@@ -19,6 +19,7 @@ dependencies = [
     "aiosmtplib~=5.1",
     "aiosqlite>=0.22.1,<0.23.0",
     "alembic~=1.18",
+    "asfauthz[tokens,quart]",
     "asfquart~=0.2.0",
     "markdown~=3.10",
     "pydantic~=2.13",
@@ -52,6 +53,9 @@ dev = [
     "types-pyyaml>=6.0.12.20260518",
     "complexipy>=6.2.0",
 ]
+
+[tool.uv.sources]
+asfauthz = { git = "https://github.com/apache/tooling-authz", rev = "7d343d7ce27815332260db7b55a0e4ba28e5004f" }
 
 [tool.uv]
 required-version = ">=0.12.2"

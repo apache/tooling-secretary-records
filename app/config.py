@@ -130,7 +130,40 @@ class IclaConfig(pydantic.BaseModel):
     """From one address: the form is open to anybody, and each submission is mail to the Secretary."""
 
 
+class ServiceConfig(pydantic.BaseModel):
+    """A service that asks this one, by where it answers."""
+
+    url: str
+    """Where the service answers over HTTP, `https://host[:port]` with no path. A request it makes presents a JWT
+    it signed, and its keys are read at this url to check it (`asfauthz.quart.service_callers`). Plain `http` only
+    to a loopback address (`127.0.0.1`, `[::1]`), for development and tests: elsewhere only TLS proves who answers
+    (`asfauthz.quart.service_settings.origin`)."""
+
+    @pydantic.field_validator("url")
+    @classmethod
+    def _an_origin(cls, url: str) -> str:
+        from asfauthz.quart.service_settings import origin
+
+        return origin(url)
+
+
+class RecordsConfig(pydantic.BaseModel):
+    """The files of record this tool reads, in svn working copies the host keeps current."""
+
+    iclas_txt: str | None = None
+    """`foundation/officers/iclas.txt` in a working copy: the public names the directory publishes come from it
+    (`app.records.iclas`). None for an instance without one, which answers no names."""
+
+    @property
+    def iclas_txt_path(self) -> pathlib.Path | None:
+        return None if self.iclas_txt is None else pathlib.Path(self.iclas_txt)
+
+
 class AppConfig(pydantic.BaseModel):
+    # an error names the field and why, without pydantic's copy of the value: a url may hold a password, and the error
+    # reaches the log. A validator's own message may still quote it (`asfauthz.quart.service_settings.origin` does).
+    model_config = pydantic.ConfigDict(hide_input_in_errors=True)
+
     base: BaseConfig = BaseConfig()
     db: DBConfig = DBConfig()
     server: ServerConfig = ServerConfig()
@@ -144,9 +177,45 @@ class AppConfig(pydantic.BaseModel):
     icla: IclaConfig = IclaConfig()
     roles: RolesConfig = RolesConfig()
     logging: LoggingConfig = LoggingConfig()
+    records: RecordsConfig = RecordsConfig()
+    directory: ServiceConfig | None = None
+    """Where the directory answers: its keys are read there to check the JWTs it signs. None, and no service may call
+    this one."""
 
     def is_smtp_configured(self) -> bool:
         return self.smtp is not None
+
+    # What the shared modules read of a service's configuration (`asfauthz.quart.service_settings.Settings`). This
+    # process is Secretary records, and runs nothing else.
+
+    def runs_here(self, module: str) -> bool:
+        del module  # every module of this process is Secretary records'
+        return True
+
+    def identity_of(self, module: str) -> str:
+        del module  # every module of this process is Secretary records'
+        return self.identity
+
+    @property
+    def identity(self) -> str:
+        from asfauthz.service_identity import names
+
+        return names.SECRETARY_RECORDS
+
+    def hosted(self) -> list[str]:
+        return [self.identity]
+
+    def service_url(self, section: str) -> str | None:
+        """Where the directory answers; None for any other service, which does not call this one."""
+        return self.directory.url if section == "directory" and self.directory is not None else None
+
+    @property
+    def state_dir_path(self) -> pathlib.Path:
+        return self.base.state_dir_path
+
+    @property
+    def public_url(self) -> str:
+        return self.base.public_url
 
 
 def load_app_config(cfg_path: pathlib.Path) -> AppConfig:
@@ -159,6 +228,7 @@ def load_app_config(cfg_path: pathlib.Path) -> AppConfig:
 
 
 def setup_app_config(quart_app: QuartApp, app_config: AppConfig) -> None:
+    # the key the shared modules read it under (`asfauthz.quart.service_settings.EXTENSION`)
     quart_app.extensions["app_config"] = app_config
 
 
