@@ -35,3 +35,9 @@ async def handle_forbidden(error: HTTPException) -> Any:
 @CLIENT.errorhandler(404)
 async def handle_not_found(error: HTTPException) -> Any:
     return await quart.render_template("error.html", status_code=404, message=error.description), 404
+
+
+@CLIENT.errorhandler(503)
+async def handle_unavailable(error: HTTPException) -> Any:
+    """What a page cannot show yet, and why: who holds the Secretary's offices, before the roster has been read."""
+    return await quart.render_template("error.html", status_code=503, message=error.description), 503
