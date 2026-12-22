@@ -19,13 +19,16 @@
 
 from __future__ import annotations
 
+import logging
 import pathlib
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import pydantic
 
 if TYPE_CHECKING:
     from asfquart.base import QuartApp
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 class BaseConfig(pydantic.BaseModel):
@@ -99,21 +102,22 @@ class SMTPConfig(pydantic.BaseModel):
 
 
 class RolesConfig(pydantic.BaseModel):
-    """Who holds which role (REQUIREMENTS.md, section 2).
-
-    A stand-in. R-3 asks for the Secretary and Assistant Secretary to come from the offices in
-    committee-info.txt, as BAT derives `Role.SECRETARY`; until that reader exists, all three
-    lists are configured here. The secretarial team stays a configured list either way.
-    """
-
-    secretary: list[str] = []
-    """uids holding the office of Secretary."""
-
-    assistant_secretary: list[str] = []
-    """uids holding the office of Assistant Secretary."""
+    """The secretarial team (REQUIREMENTS.md, section 2 and R-3). The Secretary and the Assistant Secretary are not
+    configured: they are the holders of the offices in the roster's record (`app.offices`, #43)."""
 
     secretarial_team: list[str] = []
     """uids of the members appointed to help the Secretary."""
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _no_configured_offices(cls, data: Any) -> Any:
+        # a config written before #43 still names the officers here, and would otherwise lose them without a word
+        if isinstance(data, dict) and {"secretary", "assistant_secretary"} & data.keys():
+            _LOGGER.warning(
+                "roles.secretary and roles.assistant_secretary are not read: the holders of the offices are read "
+                "from the roster (roster.url)"
+            )
+        return data
 
 
 class IclaConfig(pydantic.BaseModel):
@@ -131,13 +135,13 @@ class IclaConfig(pydantic.BaseModel):
 
 
 class ServiceConfig(pydantic.BaseModel):
-    """A service that asks this one, by where it answers."""
+    """A service that asks this one, or that this one asks, by where it answers."""
 
     url: str
-    """Where the service answers over HTTP, `https://host[:port]` with no path. A request it makes presents a JWT
-    it signed, and its keys are read at this url to check it (`asfauthz.quart.service_callers`). Plain `http` only
-    to a loopback address (`127.0.0.1`, `[::1]`), for development and tests: elsewhere only TLS proves who answers
-    (`asfauthz.quart.service_settings.origin`)."""
+    """Where the service answers over HTTP, `https://host[:port]` with no path. A request a calling service makes
+    presents a JWT it signed, and its keys are read at this url to check it (`asfauthz.quart.service_callers`).
+    Plain `http` only to a loopback address (`127.0.0.1`, `[::1]`), for development and tests: elsewhere only TLS
+    proves who answers (`asfauthz.quart.service_settings.origin`)."""
 
     @pydantic.field_validator("url")
     @classmethod
@@ -181,6 +185,10 @@ class AppConfig(pydantic.BaseModel):
     directory: ServiceConfig | None = None
     """Where the directory answers: its keys are read there to check the JWTs it signs. None, and no service may call
     this one."""
+    roster: ServiceConfig | None = None
+    """Where the roster answers: the holders of the Secretary's offices are read from its public org chart there
+    (`app.offices`), and it is not called with a token. None, and nobody holds the Secretary's or the Assistant
+    Secretary's role."""
 
     def is_smtp_configured(self) -> bool:
         return self.smtp is not None

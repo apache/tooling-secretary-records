@@ -39,7 +39,7 @@ import quart
 from asfquart.auth import AuthenticationFailed, Requirements
 from asfquart.base import ASFQuartException
 
-from app import config
+from app import config, offices
 from app.models.role import Role
 
 if TYPE_CHECKING:
@@ -47,6 +47,12 @@ if TYPE_CHECKING:
 
 E2E_ROLES_KEY = "e2e_roles"
 """Where the test login keeps the roles it was asked for, in the session's metadata."""
+
+OFFICES_UNREAD: Final = (
+    "Secretary records has not been able to read from the roster who holds the Secretary's offices yet: try again in a"
+    " minute"
+)
+"""What a route that needs an office answers, 503, before the roster's org chart has been read once (app.offices)."""
 
 ASSUMED_ROLES_KEY = "assumed_roles"
 """Where an admin in dev mode keeps the role they chose to act as, in the session's metadata."""
@@ -109,14 +115,9 @@ def assumed_roles_of(
 
 def _held_roles_of(client_session: asfquart.session.ClientSession) -> frozenset[Role]:
     uid = str(client_session.uid)
-    configured = config.get().roles
-    roles: set[Role] = set()
-
-    if uid in configured.secretary:
-        roles.add(Role.SECRETARY)
-    if uid in configured.assistant_secretary:
-        roles.add(Role.ASSISTANT_SECRETARY)
-    if uid in configured.secretarial_team:
+    # the Secretary's offices as the roster's record has them, read from it (app.offices); the team configured
+    roles: set[Role] = set(offices.roles_of(uid))
+    if uid in config.get().roles.secretarial_team:
         roles.add(Role.SECRETARIAL_TEAM)
     # Tooling maintains the instance, as in BAT; infra-root may too.
     if client_session.is_root or "tooling" in (client_session.committees or []):
@@ -186,6 +187,9 @@ def require_role(*roles: Role, to: str):
         async def wrapper(*args, **kwargs) -> Any:
             user = await user_or_abort()
             if not user.has_any_role(roles):
+                if offices.unread() and any(role in offices.OFFICES.values() for role in roles):
+                    # nobody can be said not to hold an office before the roster has been read: not a 403
+                    quart.abort(503, description=OFFICES_UNREAD)
                 quart.abort(403, description=role_refusal(roles, to))
             return await func(*args, **kwargs)
 

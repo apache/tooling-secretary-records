@@ -31,24 +31,29 @@ import yaml
 from app import config as app_config_module
 from app import db
 from app.webapp import create_app
+from tests.fakes import roster
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
 
 APP_DIR = pathlib.Path(__file__).parent.parent.absolute()
 
-# Who holds which role in the suite's configuration, so a test can sign in as one of them
-# without the e2e grant. `ada` is the Secretary, `bea` the Assistant Secretary, `cy` on the
-# team; anybody else holds nothing until a login grants it.
+# The secretarial team in the suite's configuration, so a test can sign in as `cy` on the team
+# without the e2e grant. `ada` is the Secretary and `bea` the Assistant Secretary by the roster's
+# stand-in (tests/fakes/roster.py); anybody else holds nothing until a login grants it.
 TEST_ROLES = {
-    "secretary": ["ada"],
-    "assistant_secretary": ["bea"],
     "secretarial_team": ["cy"],
 }
 
 
+@pytest.fixture(scope="session")
+def roster_url() -> Iterator[str]:
+    """Where the roster's stand-in answers its org chart, for the whole session (tests/fakes/roster.py)."""
+    yield from roster.serving()
+
+
 @pytest.fixture
-def app() -> Iterator[quart.Quart]:
+def app(roster_url: str) -> Iterator[quart.Quart]:
     # A state dir of its own per test: it is where the sqlite database lands, and the default
     # (./state) is the developer's real one.
     with tempfile.TemporaryDirectory() as state_dir, tempfile.NamedTemporaryFile("w", suffix=".yaml") as config_file:
@@ -58,6 +63,7 @@ def app() -> Iterator[quart.Quart]:
                 "server": {"port": 3000},
                 "logging": {"file": None},
                 "roles": TEST_ROLES,
+                "roster": {"url": roster_url},
             },
             config_file,
         )

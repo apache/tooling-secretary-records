@@ -29,7 +29,7 @@ import markdown
 import quart
 from asfquart import session as asf_session
 
-from app import access, config
+from app import access, config, offices
 from app.access import require_role
 from app.models.role import DOCUMENTATION_ROLES, SECRETARIAL_ROLES, Role
 from app.oauth_endpoint import same_site_path
@@ -127,7 +127,12 @@ async def e2e_login(uid: str) -> werkzeug.wrappers.Response:
 
 @CLIENT.route("/")
 async def home() -> str:
-    return await quart.render_template("home.html", svelte_page="home", secretarial_roles=SECRETARIAL_ROLES)
+    return await quart.render_template(
+        "home.html",
+        svelte_page="home",
+        secretarial_roles=SECRETARIAL_ROLES,
+        offices_unread=access.OFFICES_UNREAD if offices.unread() else None,
+    )
 
 
 @dataclasses.dataclass(frozen=True)

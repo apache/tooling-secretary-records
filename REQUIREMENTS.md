@@ -66,8 +66,13 @@ it serves.
   the role of the logged-in operator.
 - **R-3 (new)** Roles come from `committee-info.txt` (the Secretary and
   Assistant Secretary offices) and from a configured list for the secretarial
-  team, in the same way BAT derives `Role.SECRETARY`. Where the holders come
-  from is open: [issue #43](https://github.com/apache/tooling-secretary-records/issues/43).
+  team, in the same way BAT derives `Role.SECRETARY`. The tool reads the
+  holders of the two offices from the roster's public org chart, which the
+  roster reads from `committee-info.txt`. It reads them at startup, every hour,
+  and every minute while the last reading failed, and keeps the last answer
+  when a reading fails. Until the first reading, a request that needs an office
+  is answered 503 rather than refused
+  ([issue #43](https://github.com/apache/tooling-secretary-records/issues/43)).
 
 ---
 
@@ -477,13 +482,13 @@ Mirrors the Board Agenda Tool so that the Tooling team can maintain both.
 | Language | Python 3.14+; no Ruby. The current tool's Ruby, Wunderbar and ruby2js stack is not maintainable by Tooling or Infra. |
 | Web framework | Quart (async) via `asfquart`; routes under `app/api/routes/`, pages under `app/client/`, admin under `app/admin/`. |
 | Authentication | ASF OAuth through `asfquart`; no passwords held by the app. A dev-only test login route for end-to-end tests, as BAT's `/e2e/login/<uid>`. |
-| Authorisation | Role enum derived from LDAP and `committee-info.txt`; `require_role` on every mutating route. |
+| Authorisation | Role enum derived from the roster's offices (`committee-info.txt`) and a configured secretarial team; `require_role` on every mutating route. |
 | Front end | Svelte 5 runes, TypeScript, Vite; server-rendered Jinja pages with Svelte islands; Bootstrap 5 with the BAT design book tokens and component set. |
 | Live updates | WebSocket, replacing Server-Sent Events. |
 | State | SQLite with SQLModel/SQLAlchemy and sequential Alembic migrations that auto-apply at startup; new tables registered in the admin data browser. The database is workflow state and cache; SVN files stay the source of record and the database must be rebuildable from raw mail plus SVN. |
 | Files | Raw mail and derived PDFs under a configured `data_dir`/`state_dir`, never in the repository. |
 | SVN | Commits through the tool's role account with `asf:tool` and `asf:uid` revision properties and "committed on behalf of" in the message; `svnmucc` for multi-path commits, as `app/svn.py` does. Working copies of `officers/`, `foundation/`, `documents/` and `Meetings/` refreshed by pubsub. |
-| LDAP | `asfpy` async LDAP, read-only, for roles and lookups. Person and group changes are emitted as record-change events (F-64) for the roster and directory service; the event transport is to be shared with the Board Agenda Tool's split. |
+| LDAP | `asfpy` async LDAP, read-only, for lookups. Person and group changes are emitted as record-change events (F-64) for the roster and directory service; the event transport is to be shared with the Board Agenda Tool's split. |
 | Mail out | `aiosmtplib` to the Foundation relay; no SMTP block in config means no mail is sent. |
 | Mail in | A delivery path that does not require the web process to run on the mail host: pipe from the relay into an intake endpoint, LMTP, or IMAP polling of the `officers-secretary` archive (open question 4). |
 | Pubsub | `asfpy.pubsub` listener for changes to the SVN paths above, with the reconnect and catch-up behaviour BAT has. |

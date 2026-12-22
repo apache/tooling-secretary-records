@@ -40,11 +40,11 @@ collect_ignore_glob = [] if os.environ.get(store.OUT_ENV) else ["test_*.py"]
 
 
 @pytest.fixture(autouse=True)
-def nothing_leaves(monkeypatch: pytest.MonkeyPatch) -> Any:
+def nothing_leaves(monkeypatch: pytest.MonkeyPatch, roster_url: str) -> Any:
     """No connection off the machine from anything a test runs; one that tries fails the test, whatever
-    the app made of the error it was given (`leaving.py`)."""
+    the app made of the error it was given (`leaving.py`). The roster's stand-in is reached."""
     leaving.REFUSED.attempts.clear()
-    leaving.guard(monkeypatch)
+    leaving.guard(monkeypatch, roster_url)
     yield
     if leaving.REFUSED.attempts:
         pytest.fail("the recording tried to leave the machine:\n" + "\n".join(leaving.REFUSED.attempts))
@@ -59,6 +59,7 @@ def pinned(monkeypatch: pytest.MonkeyPatch) -> Any:
         pytest.fail(f"PYTHONHASHSEED must be {world.HASH_SEED} from the start: record with scripts/ci/behaviour.py")
     with world.pin_the_clock():
         world.pin_the_assets(monkeypatch)
+        world.pin_the_build(monkeypatch)
         world.seed_the_shuffle()
         # Startup is noted from before the app is built: what create_app runs - the blueprints it
         # registers, the context processor every page and API call goes through - is what every part

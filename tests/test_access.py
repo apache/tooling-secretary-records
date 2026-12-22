@@ -34,12 +34,9 @@ def _session(uid: str, *, committees: list[str] | None = None, is_root: bool = F
     return asfquart.session.ClientSession(raw)
 
 
-@pytest.mark.parametrize(
-    ("uid", "role"),
-    [("ada", Role.SECRETARY), ("bea", Role.ASSISTANT_SECRETARY), ("cy", Role.SECRETARIAL_TEAM)],
-)
-def test_a_configured_uid_holds_its_role_and_no_other(app, uid, role):
-    assert access.roles_of(_session(uid)) == {role}
+def test_a_uid_on_the_configured_team_holds_its_role_and_no_other(app):
+    """The team is the one configured list; the Secretary's offices come from the roster (tests/test_offices.py)."""
+    assert access.roles_of(_session("cy")) == {Role.SECRETARIAL_TEAM}
 
 
 def test_a_uid_on_no_list_holds_nothing(app):

@@ -88,3 +88,27 @@ test('somebody who is not signed in finds the ICLA form in the sidebar', async (
   await expect(sidebar.getByRole('link', { name: 'ICLA form' })).toHaveAttribute('aria-current', 'page');
   await expect(sidebar.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current', 'page');
 });
+
+// The footer states the build (app/version.py): read from git, its version links the commit it names in this
+// repository. The suite's own container copies the tree without .git, and there it is "undefined", with no link
+// that would 404.
+test('the footer states the version of the build, linked to its commit where there is one', async ({ page }) => {
+  await page.goto('/');
+
+  const version = page.locator('footer #service-version');
+  const text = (await version.textContent())?.trim() ?? '';
+  if (text === 'undefined') {
+    await expect(version.getByRole('link')).toHaveCount(0);
+  } else {
+    expect(text, 'a version read from git').toMatch(/^v\d+\.\d+\.\d+(?:\.dev\d+-[0-9a-f]+)?(?:\+dirty)?$/);
+    // a version between tags names its commit; one at a tag does not, and links whichever commit it is
+    const named = /\.dev\d+-([0-9a-f]+)/.exec(text)?.[1];
+    await expect(version.getByRole('link', { name: text })).toHaveAttribute(
+      'href',
+      named
+        ? `https://github.com/apache/tooling-secretary-records/commit/${named}`
+        : /^https:\/\/github\.com\/apache\/tooling-secretary-records\/commit\/[0-9a-f]+$/,
+    );
+  }
+  await page.locator('footer').screenshot({ path: 'screenshots/footer-version.png' });
+});

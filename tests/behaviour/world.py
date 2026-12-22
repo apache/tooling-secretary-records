@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import importlib
+import importlib.util
 import os
 import pathlib
 import sys
@@ -44,6 +46,10 @@ would then be another answer on every run."""
 PYTHON_VERSION = "3.x"
 """What the server status page says the interpreter is: the record is of the app, and two runs of the
 same commit on two machines, or on one machine a patch release apart, must record the same thing."""
+
+VERSION = "v0.0.0.dev0-snapshot"
+COMMIT = "0000000"
+"""What the build says it is (`app.version`). Read from git, so it is another answer on every commit."""
 
 STATIC_ASSETS = pathlib.Path(__file__).resolve().parent / "static-assets"
 """A built bundle's stand-in: a manifest and the files it names, so that a page links the same names
@@ -70,7 +76,8 @@ READERS: tuple[Reader, ...] = (
     Reader("anonymous", None),
     # signed in, and holding no role here
     Reader("signed-in", "dan"),
-    # the three secretarial roles, by the suite's configuration (tests/conftest.py, TEST_ROLES)
+    # the three secretarial roles: the offices by the roster's stand-in (tests/fakes/roster.py), the team by the
+    # suite's configuration (tests/conftest.py, TEST_ROLES)
     Reader("secretary", "ada"),
     Reader("assistant-secretary", "bea"),
     Reader("secretarial-team", "cy"),
@@ -89,16 +96,21 @@ class Clients:
     app: Any
     by_reader: dict[str, Any]
     signed_in: dict[str, tuple[Any, ...]] = dataclasses.field(default_factory=dict)
-    """What each reader was when signed in: the roles configured for the uid, and the session's flags."""
+    """What each reader was when signed in: the roles the uid holds, and the session's flags."""
 
 
 def _standing(reader: Reader) -> Any:
+    """The roles the uid holds: an office by the roster's stand-in (tests/fakes/roster.py), the team by the
+    configured list."""
     from app import config
+    from tests.fakes import roster
 
-    roles = config.get().roles
-    return sorted(
-        name for name in ("secretary", "assistant_secretary", "secretarial_team") if reader.uid in getattr(roles, name)
-    )
+    offices = roster.holders()
+    by_office = {"secretary": offices.get("Secretary"), "assistant_secretary": offices.get("Assistant Secretary")}
+    held = [name for name, holder in by_office.items() if holder == reader.uid]
+    if reader.uid in config.get().roles.secretarial_team:
+        held.append("secretarial_team")
+    return sorted(held)
 
 
 async def _session(app: Any, client: Any) -> Any:
@@ -173,6 +185,16 @@ def pin_the_clock() -> Any:
     """Every reading of the wall clock, `datetime.now()` and `time.time()` alike, answers `NOW` and does
     not move. Monotonic time is left alone, so a timeout still runs out."""
     return time_machine.travel(NOW, tick=False)
+
+
+def pin_the_build(monkeypatch: Any) -> None:
+    """The version and commit the footer states (`app.version`), which a page reads from the module as it renders.
+    Nothing to pin in an app that states none."""
+    if importlib.util.find_spec("app.version") is None:
+        return
+    version = importlib.import_module("app.version")
+    monkeypatch.setattr(version, "VERSION", VERSION)
+    monkeypatch.setattr(version, "COMMIT", COMMIT)
 
 
 def pin_the_assets(monkeypatch: Any) -> None:

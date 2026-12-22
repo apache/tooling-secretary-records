@@ -87,3 +87,49 @@ class TestOutside:
             asyncio.run(fetch("https://issues.example.org/search"))
         assert leaving.OUTSIDE == ["GET https://issues.example.org/search"]
         assert leaving.REFUSED.attempts == []
+
+    def test_a_request_of_a_stand_in_named_to_the_guard_is_made(
+        self, monkeypatch: pytest.MonkeyPatch, roster_url: str
+    ) -> None:
+        import aiohttp
+
+        async def fetch(url: str) -> int:
+            async with aiohttp.ClientSession() as session, session.get(url) as response:
+                return response.status
+
+        leaving.REFUSED.attempts.clear()
+        leaving.OUTSIDE.clear()
+        leaving.guard(monkeypatch, roster_url)
+        assert asyncio.run(fetch(f"{roster_url}/api/roster/orgchart")) == 200
+        assert leaving.OUTSIDE == []
+        assert leaving.REFUSED.attempts == []
+
+    def test_a_stand_in_not_named_is_answered_as_unreachable(
+        self, monkeypatch: pytest.MonkeyPatch, roster_url: str
+    ) -> None:
+        import aiohttp
+
+        async def fetch(url: str) -> None:
+            async with aiohttp.ClientSession() as session, session.get(url):
+                pass
+
+        leaving.REFUSED.attempts.clear()
+        leaving.OUTSIDE.clear()
+        leaving.guard(monkeypatch)
+        with pytest.raises(aiohttp.ClientConnectionError):
+            asyncio.run(fetch(f"{roster_url}/api/roster/orgchart"))
+        assert leaving.OUTSIDE == [f"GET {roster_url}/api/roster/orgchart"]
+
+
+class TestLoopback:
+    def test_a_connection_to_the_loopback_is_refused_unless_to_a_stand_in(
+        self, monkeypatch: pytest.MonkeyPatch, roster_url: str
+    ) -> None:
+        port = int(roster_url.rsplit(":", 1)[1])
+        leaving.REFUSED.attempts.clear()
+        leaving.guard(monkeypatch, roster_url)
+        with socket.socket() as sock:
+            sock.connect(("127.0.0.1", port))
+        with socket.socket() as sock, pytest.raises(ConnectionRefusedError):
+            sock.connect(("127.0.0.1", 9))
+        assert leaving.REFUSED.attempts == ["a connection to ('127.0.0.1', 9)"]
