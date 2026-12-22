@@ -52,13 +52,14 @@ async def send(email: EmailMessage) -> bool:
         email["Message-Id"] = make_msgid(domain="apache.org")
     smtp = config.get().smtp
     if smtp is None:
-        _LOGGER.warning("no SMTP is configured: not sending %s to %s", email["Message-Id"], email["To"])
+        # by its Message-Id alone: a recipient can be a submitter, and the log is read on /admin/server-log
+        _LOGGER.warning("no SMTP is configured: not sending %s", email["Message-Id"])
         return False
     errors, response = await aiosmtplib.send(
         email, hostname=smtp.host, port=smtp.port, timeout=_SMTP_TIMEOUT, start_tls=True
     )
     if errors:
-        _LOGGER.warning("%s was refused by %s", email["Message-Id"], ", ".join(errors))
+        _LOGGER.warning("%s was refused by %d recipient(s)", email["Message-Id"], len(errors))
         return False
-    _LOGGER.info("sent %s to %s: %s", email["Message-Id"], email["To"], response)
+    _LOGGER.info("sent %s: %s", email["Message-Id"], response)
     return True
