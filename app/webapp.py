@@ -29,7 +29,7 @@ import asfquart.generics
 import quart_schema
 from asfauthz.quart import bearer_token, service_callers
 
-from app import access, db, oauth_endpoint, offices, security_headers
+from app import access, db, oauth_endpoint, offices, security_headers, version
 from app.models.role import DOCUMENTATION_ROLES
 
 if TYPE_CHECKING:
@@ -67,7 +67,10 @@ def _register_routes(quart_app: base.QuartApp) -> None:
 def _setup_context(quart_app: base.QuartApp, app_config: AppConfig) -> None:
     @quart_app.context_processor
     async def app_context() -> dict[str, Any]:
+        # read from the module as each page renders: the behaviour record pins its attributes (tests/behaviour/world.py)
         return {
+            "commit_url": version.get_commit_url(version.COMMIT),
+            "version": version.VERSION,
             "current_user": await access.current_user(),
             "dev_mode": app_config.base.dev_mode,
             "documentation_roles": DOCUMENTATION_ROLES,
