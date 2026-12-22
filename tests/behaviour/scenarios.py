@@ -35,6 +35,10 @@ The rest are an admin acting as a secretarial role, which an instance in dev mod
 record is taken with dev mode off, as production runs, so a step that is about dev mode says so (`Step.dev_mode`)
 and has it for the length of the step alone. The answers the step is compared with are asked again with it on, so
 that the banner every page then carries is not a change the step made.
+
+The record is taken with no mail configured, as production runs until it has a relay. A step that is about what
+would be mailed says so (`Step.mail`) and has a relay configured for its length alone, in the same way: what it
+would send is still caught by `Mailbox`.
 """
 
 from __future__ import annotations
@@ -160,6 +164,13 @@ class Step:
     act: Callable[[Scenario], Awaitable[list[str]]]
     dev_mode: bool = False
     """Whether the instance is in dev mode for the length of the step, which the record otherwise never is."""
+    mail: bool = False
+    """Whether the instance has a relay configured for the length of the step, which the record otherwise never has."""
+
+    @property
+    def configured(self) -> bool:
+        """Whether the step runs with a setting the rest of the record does not have."""
+        return self.dev_mode or self.mail
 
 
 async def asked(client: Any, method: str, url: str, body: Any = None) -> str:
@@ -255,13 +266,20 @@ async def _dev_pages(scenario: Scenario) -> list[str]:
 
 
 STEPS: tuple[Step, ...] = (
-    Step("icla-typed-signature", datetime.datetime(2025, 4, 2, 9, 0, tzinfo=datetime.UTC), _icla_typed),
-    Step("icla-signed-pdf", datetime.datetime(2025, 4, 2, 10, 0, tzinfo=datetime.UTC), _icla_signed_pdf),
-    Step("icla-refused-incomplete", datetime.datetime(2025, 4, 2, 10, 30, tzinfo=datetime.UTC), _icla_incomplete),
+    # the ICLA form as production will have it, with a relay to mail the Secretary
+    Step("icla-typed-signature", datetime.datetime(2025, 4, 2, 9, 0, tzinfo=datetime.UTC), _icla_typed, mail=True),
+    Step("icla-signed-pdf", datetime.datetime(2025, 4, 2, 10, 0, tzinfo=datetime.UTC), _icla_signed_pdf, mail=True),
+    Step(
+        "icla-refused-incomplete",
+        datetime.datetime(2025, 4, 2, 10, 30, tzinfo=datetime.UTC),
+        _icla_incomplete,
+        mail=True,
+    ),
     Step(
         "icla-refused-from-another-site",
         datetime.datetime(2025, 4, 2, 11, 0, tzinfo=datetime.UTC),
         _icla_from_another_site,
+        mail=True,
     ),
     Step("dev-mode-pages", datetime.datetime(2025, 4, 3, 9, 0, tzinfo=datetime.UTC), _dev_pages, dev_mode=True),
     # the readers who may: an admin by the Tooling PMC, and one by being infrastructure root
@@ -320,6 +338,23 @@ async def run(scenario: Scenario) -> dict[str, bytes]:
 
 
 @contextlib.contextmanager
+def _mail(on: bool) -> Iterator[None]:
+    """A relay configured, or none as before, for the length of the block: `Mailbox` still catches what is sent, so
+    the relay is never reached, and the guard in `leaving.py` would refuse it if it were."""
+    if not on:
+        yield
+        return
+    from app import config
+
+    settings = config.get()
+    was, settings.smtp = settings.smtp, config.SMTPConfig(host="relay.invalid")
+    try:
+        yield
+    finally:
+        settings.smtp = was
+
+
+@contextlib.contextmanager
 def _dev_mode(on: bool) -> Iterator[None]:
     """The instance in dev mode, or as it was, for the length of the block: the setting is read on each request."""
     if not on:
@@ -343,14 +378,14 @@ async def _run_steps(scenario: Scenario, produced: dict[str, bytes]) -> None:
             # every step draws from `random` as if it were the first: what ran before it in the worker, or
             # in the scenario, does not move what it draws
             world.seed_the_shuffle()
-            with _dev_mode(step.dev_mode):
+            with _dev_mode(step.dev_mode), _mail(step.mail):
                 with executed.part(f"scenario {step.name}"):
-                    if step.dev_mode:
+                    if step.configured:
                         await scenario.recorder.rebaseline_answers()
                     requests = await step.act(scenario)
                     sections = ["=== what the step asked", *requests, *await scenario.recorder.changes()]
-            if step.dev_mode:
-                # dev mode is off again: what the next step is compared with is what production answers
+            if step.configured:
+                # the setting is off again: what the next step is compared with is what production answers
                 await scenario.recorder.rebaseline_answers()
             await world.assert_everyone_is_who_they_signed_in_as(scenario.clients)
         produced[f"scenarios/{step.name}.txt"] = normalise.normalised("\n".join(sections) + "\n").encode()
