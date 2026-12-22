@@ -5,7 +5,9 @@ administration pages are for admins.
 
 Somebody with no account can fill in and sign an ICLA at `/icla`, or follow an
 invitation there. *ICLA form* in the sidebar goes to it, for everyone, signed in
-or not. The submitter signs it one of three ways: by typing their full name and
+or not. The form is open only once a mail relay is configured, or on an instance
+in dev mode: without one, `/icla` says to send the ICLA by email, as before, and
+the sidebar does not offer it. The submitter signs it one of three ways: by typing their full name and
 agreeing to the terms, by signing the filled-in PDF and uploading it, or by
 uploading the PDF with a detached PGP signature of it.
 
@@ -25,7 +27,7 @@ one you are on.
 
 A row that says *needs manual follow-up* is a submission whose mail to the
 Secretary is not recorded as sent, and none is on its way: the relay refused it,
-was not there, or none is configured. Nobody has been told about it, so it is in
+or was not there, or, on an instance in dev mode, none is configured. Nobody has been told about it, so it is in
 the queue and nowhere else. Open it, and work from the page. A row with no chip
 is a submission whose mail went out, or is still going out: its page says so
 while it is still going out.
