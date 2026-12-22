@@ -44,6 +44,9 @@ _MAX_BODY: Final[int] = submission.MAX_PDF + submission.MAX_SIGNATURE + 64 * 102
 _DOCUMENTS_PER_HOUR: Final[int] = 30
 """Downloads of the filled ICLA from one address: nothing is kept or mailed, but each is a PDF built."""
 
+ICLA_CLOSED: Final = "The online ICLA form is not open yet: send your signed ICLA by email, as before"
+"""What a request of the form is answered where it does not take submissions (`AppConfig.icla_open`)."""
+
 _RECENT: Final[dict[str, collections.deque[float]]] = {}
 """When each address last submitted, or downloaded the ICLA, within the hour, by `<what> <address>`."""
 
@@ -108,14 +111,26 @@ def _fields(raw: Any) -> IclaFields | dict[str, str]:
         return errors_of(ex)
 
 
+def _closed() -> Any:
+    """The answer of a route of the form where it takes no submissions, or None where it does."""
+    if config.get().icla_open():
+        return None
+    return {"errors": {"form": ICLA_CLOSED}}, 503
+
+
 @CLIENT.route("/icla")
 async def icla_form() -> str:
+    """The form, or where it takes no submissions, how to send an ICLA by email instead."""
+    if not config.get().icla_open():
+        return await quart.render_template("icla.html", closed=True)
     invitation = quart.request.args.get("invitation", "")[:100]
     return await quart.render_template("icla.html", svelte_page="icla", invitation=invitation)
 
 
 @CLIENT.route("/icla/projects")
-async def icla_projects() -> quart.Response:
+async def icla_projects() -> Any:
+    if (closed := _closed()) is not None:
+        return closed
     listed = [{"id": p.id, "name": p.name, "kind": p.kind} for p in await projects.offered()]
     return quart.Response(json.dumps(listed), content_type="application/json")
 
@@ -123,6 +138,8 @@ async def icla_projects() -> quart.Response:
 @CLIENT.route("/icla/document", methods=["POST"])
 async def icla_document() -> Any:
     """The ICLA filled in with the fields sent, to download and sign. Nothing is kept."""
+    if (closed := _closed()) is not None:
+        return closed
     if access.cross_site():
         return {"errors": {"form": "The ICLA is filled in from this site's own form"}}, 403
     if not _take(f"document {_address()}", _DOCUMENTS_PER_HOUR):
@@ -181,7 +198,9 @@ async def _read() -> tuple[IclaFields, Signed]:
 async def icla_submit() -> Any:
     """The ICLA, signed one of three ways (`Signing`): kept, and mailed to the Secretary. 400 says what is
     wrong by field; 403 a post from another site; 413 a body too large; 429 too many from one address
-    within the hour, where a refused submission does not count."""
+    within the hour, where a refused submission does not count; 503 where the form takes no submissions."""
+    if (closed := _closed()) is not None:
+        return closed
     if access.cross_site():
         return {"errors": {"form": "The ICLA is sent from this site's own form"}}, 403
     if (quart.request.content_length or 0) > _MAX_BODY:

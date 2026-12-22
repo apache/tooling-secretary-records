@@ -49,6 +49,16 @@ FIELDS: dict[str, Any] = {
     "notify_project": "arbustum",
     "invitation": "",
 }
+_ICLA_OPEN = config.AppConfig.icla_open
+
+
+@pytest.fixture(autouse=True)
+def form_open(monkeypatch) -> None:
+    """The form taking submissions, as an instance with a relay has it: the suite's configuration has none, and with
+    none the form is closed (`AppConfig.icla_open`), which the tests of a closed form below ask for themselves."""
+    monkeypatch.setattr(config.AppConfig, "icla_open", lambda _self: True)
+
+
 PDF = b"%PDF-1.4\nsigned\n%%EOF\n"
 SIGNATURE = b"-----BEGIN PGP SIGNATURE-----\n\niQ==\n-----END PGP SIGNATURE-----\n"
 
@@ -427,3 +437,50 @@ async def test_fields_nested_past_reading_are_refused_and_not_a_500(running_app,
     response = await running_app.test_client().post("/icla/submit", form={"fields": deep, "signing": "typed"})
 
     assert response.status_code == 400
+
+
+# --- the form closed, where no relay mails a submission to the Secretary ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("relay", "dev_mode", "is_open"),
+    [(False, False, False), (True, False, True), (False, True, True)],
+    ids=["neither", "a relay", "dev mode"],
+)
+def test_the_form_is_open_with_a_relay_or_in_dev_mode(relay: bool, dev_mode: bool, is_open: bool) -> None:
+    settings = config.AppConfig(
+        base=config.BaseConfig(dev_mode=dev_mode), smtp=config.SMTPConfig(host="relay.example") if relay else None
+    )
+
+    assert _ICLA_OPEN(settings) is is_open
+
+
+@pytest.fixture
+def form_closed(running_app, monkeypatch) -> None:
+    """The suite's configuration as it is: no relay, and not in dev mode."""
+    monkeypatch.setattr(config.AppConfig, "icla_open", _ICLA_OPEN)
+    assert (config.get().smtp, config.get().base.dev_mode) == (None, False)
+
+
+async def test_a_closed_form_says_how_to_send_an_icla_by_email_instead(running_app, form_closed) -> None:
+    page = await (await running_app.test_client().get("/icla?invitation=x")).get_data(as_text=True)
+
+    assert 'data-testid="icla-closed"' in page
+    assert "contributor-agreements.html#submitting" in page
+    assert 'id="icla-form"' not in page, "no form to fill in"
+    assert "js/pages/icla" not in page, "and no island to draw one"
+
+
+async def test_a_closed_form_takes_nothing_and_builds_nothing(running_app, form_closed, mailed) -> None:
+    client = running_app.test_client()
+
+    answers = [
+        await client.get("/icla/projects"),
+        await client.post("/icla/document", json=FIELDS),
+        await client.post("/icla/submit", form=_form("typed", **SIGNED)),
+    ]
+
+    assert [answer.status_code for answer in answers] == [503, 503, 503]
+    for answer in answers:
+        assert (await answer.get_json())["errors"]["form"] == icla_routes.ICLA_CLOSED
+    assert (await _kept(), mailed) == ([], [])

@@ -193,6 +193,12 @@ class AppConfig(pydantic.BaseModel):
     def is_smtp_configured(self) -> bool:
         return self.smtp is not None
 
+    def icla_open(self) -> bool:
+        """Whether the ICLA form takes submissions (REQUIREMENTS.md, F-101): once a relay mails each one to the
+        Secretary, or on an instance in dev mode, which is there to try the form. Closed otherwise, so that nobody
+        submits an ICLA that only a reader of the queue would ever find."""
+        return self.is_smtp_configured() or self.base.dev_mode
+
     # What the shared modules read of a service's configuration (`asfauthz.quart.service_settings.Settings`). This
     # process is Secretary records, and runs nothing else.
 

@@ -21,7 +21,7 @@ import warnings
 import pytest
 import sqlalchemy
 
-from app import db
+from app import config, db
 
 
 async def test_the_database_is_migrated_to_head_at_startup(running_app):
@@ -255,6 +255,9 @@ def _sidebar_links(page: str) -> list[str]:
 
 async def test_the_sidebar_offers_each_reader_the_pages_they_may_open(running_app, authenticated_client):
     signed_out = await (await running_app.test_client().get("/")).get_data(as_text=True)
+    assert _sidebar_links(signed_out) == ["Home"], "no relay is configured, so the ICLA form is closed"
+    config.get().smtp = config.SMTPConfig(host="relay.example")
+    signed_out = await (await running_app.test_client().get("/")).get_data(as_text=True)
     assert _sidebar_links(signed_out) == ["Home", "ICLA form"]
     assert re.search(r'<a href="/icla"[^>]*aria-label="ICLA form"', _sidebar(signed_out)), "and it goes to the form"
     assert "Sign in</a>" in _sidebar(signed_out) and "Administration" not in signed_out
@@ -284,6 +287,7 @@ async def test_signing_in_returns_to_the_page_with_its_query_as_one_value(runnin
 
 
 async def test_the_sidebar_marks_the_form_when_it_is_the_page_open(running_app) -> None:
+    config.get().smtp = config.SMTPConfig(host="relay.example")
     page = await (await running_app.test_client().get("/icla")).get_data(as_text=True)
 
     assert re.search(r'aria-label="ICLA form"[^>]*aria-current="page"', page)
