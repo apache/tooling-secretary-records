@@ -38,13 +38,10 @@ if TYPE_CHECKING:
 
 APP_DIR = pathlib.Path(__file__).parent.parent.absolute()
 
-# Who holds which role in the suite's configuration, so a test can sign in as one of them
-# without the e2e grant. `ada` is the Secretary, `bea` the Assistant Secretary, `cy` on the
-# team; anybody else holds nothing until a login grants it. The roster's stand-in has `ada` and
-# `bea` in the two offices too (tests/fakes/roster.py), for where the roles come from the roster.
+# The secretarial team in the suite's configuration, so a test can sign in as `cy` on the team
+# without the e2e grant. `ada` is the Secretary and `bea` the Assistant Secretary by the roster's
+# stand-in (tests/fakes/roster.py); anybody else holds nothing until a login grants it.
 TEST_ROLES = {
-    "secretary": ["ada"],
-    "assistant_secretary": ["bea"],
     "secretarial_team": ["cy"],
 }
 

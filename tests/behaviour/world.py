@@ -76,7 +76,8 @@ READERS: tuple[Reader, ...] = (
     Reader("anonymous", None),
     # signed in, and holding no role here
     Reader("signed-in", "dan"),
-    # the three secretarial roles, by the suite's configuration (tests/conftest.py, TEST_ROLES)
+    # the three secretarial roles: the offices by the roster's stand-in (tests/fakes/roster.py), the team by the
+    # suite's configuration (tests/conftest.py, TEST_ROLES)
     Reader("secretary", "ada"),
     Reader("assistant-secretary", "bea"),
     Reader("secretarial-team", "cy"),
@@ -99,19 +100,17 @@ class Clients:
 
 
 def _standing(reader: Reader) -> Any:
-    """The roles the uid holds, by the configured lists and by the roster's offices alike: the same reading whether
-    the app takes the Secretary's offices from its configuration or from the roster (tests/fakes/roster.py)."""
+    """The roles the uid holds: an office by the roster's stand-in (tests/fakes/roster.py), the team by the
+    configured list."""
     from app import config
     from tests.fakes import roster
 
-    roles = config.get().roles
     offices = roster.holders()
     by_office = {"secretary": offices.get("Secretary"), "assistant_secretary": offices.get("Assistant Secretary")}
-    return sorted(
-        name
-        for name in ("secretary", "assistant_secretary", "secretarial_team")
-        if reader.uid in getattr(roles, name, ()) or by_office.get(name) == reader.uid
-    )
+    held = [name for name, holder in by_office.items() if holder == reader.uid]
+    if reader.uid in config.get().roles.secretarial_team:
+        held.append("secretarial_team")
+    return sorted(held)
 
 
 async def _session(app: Any, client: Any) -> Any:
