@@ -45,7 +45,7 @@ roles:
 
 # Where outgoing mail goes. Leave the whole block out and no mail is sent - which is what any
 # instance that is not the real one wants. There is no default host, so a checkout that says
-# nothing about mail sends none.
+# nothing about mail sends none. Without it the ICLA form below is closed, unless dev_mode is on.
 # smtp:
 #   host: mail-relay.apache.org                 # required if this block is present
 #   port: 587                                   # default: 587

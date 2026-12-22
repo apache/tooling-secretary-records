@@ -73,6 +73,7 @@ def _setup_context(quart_app: base.QuartApp, app_config: AppConfig) -> None:
             "version": version.VERSION,
             "current_user": await access.current_user(),
             "dev_mode": app_config.base.dev_mode,
+            "icla_open": app_config.icla_open(),
             "documentation_roles": DOCUMENTATION_ROLES,
             "assumable_roles": access.ASSUMABLE,
         }
