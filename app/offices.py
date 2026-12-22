@@ -31,7 +31,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import html
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Final
 
 import aiohttp
@@ -63,6 +65,8 @@ FIRST_READING_SECONDS: Final = 10.0
 minute, and the app serves meanwhile."""
 
 _TIMEOUT: Final = aiohttp.ClientTimeout(total=15)
+_HTML_PAGE: Final = re.compile(r"\s*<(?:!doctype\s+html|html)\b", re.IGNORECASE)
+_TITLE: Final = re.compile(r"<title\b[^>]*>(.*?)</title\s*>", re.IGNORECASE | re.DOTALL)
 
 
 @dataclasses.dataclass
@@ -127,6 +131,13 @@ def holders_in(chart: Any) -> dict[Role, frozenset[str]]:
     return {role: frozenset(holders) for role, holders in found.items()}
 
 
+def _words(text: str) -> str:
+    """What an answer says: the title of an HTML page, which is what a proxy answers while the roster starts, or the
+    answer as it is."""
+    title = _TITLE.search(text) if _HTML_PAGE.match(text) else None
+    return " ".join(html.unescape(title.group(1)).split()) if title else text
+
+
 async def _chart(url: str) -> Any:
     async with (
         aiohttp.ClientSession(timeout=_TIMEOUT) as session,
@@ -134,7 +145,7 @@ async def _chart(url: str) -> Any:
     ):
         if answer.status != 200:
             # 503 before the roster has read its record: it says so in words, which are kept for the log
-            raise UnreadError(f"the roster answered {answer.status}: {(await answer.text())[:200]}")
+            raise UnreadError(f"the roster answered {answer.status}: {_words(await answer.text())[:200]}")
         return await answer.json(content_type=None)
 
 
@@ -150,7 +161,11 @@ async def refresh() -> None:
     except (aiohttp.ClientError, TimeoutError, ValueError, UnreadError) as error:
         _READ.failed = True
         _LOGGER.warning(
-            "the holders of the Secretary's offices were not read again: %s: %s", type(error).__name__, error
+            "the holders of the Secretary's offices were not read again, the last reading stands and the next is in "
+            "%d s: %s: %s",
+            STALE_SECONDS,
+            type(error).__name__,
+            error,
         )
 
 

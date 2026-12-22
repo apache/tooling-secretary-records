@@ -100,6 +100,29 @@ async def test_a_reading_that_fails_keeps_what_was_read_last(app, unread, monkey
     assert offices.said(Role.SECRETARY) == "ada (the roster's last reading failed)"
 
 
+APACHE_503 = (
+    '<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">\n<html><head>\n<title>503 Service Unavailable</title>\n'
+    "</head><body>\n<h1>Service Unavailable</h1>\n<p>Please try again later.</p>\n</body></html>\n"
+)
+
+
+def test_a_proxy_s_error_page_is_quoted_as_its_title() -> None:
+    """A proxy answers 503 with a page while the roster starts: a log holds its title, not its markup."""
+    assert offices._words(APACHE_503) == "503 Service Unavailable"
+    assert offices._words("the org chart is not read yet") == "the org chart is not read yet"
+
+
+async def test_a_reading_that_fails_says_what_stands_and_when_it_is_read_again(
+    app, unread, monkeypatch, caplog
+) -> None:
+    async with app.app_context():
+        monkeypatch.setattr(config.get().roster, "url", _nowhere())
+        with caplog.at_level("WARNING", logger="app.offices"):
+            await offices.refresh()
+
+    assert f"the last reading stands and the next is in {offices.STALE_SECONDS} s" in caplog.text
+
+
 async def test_without_a_roster_nobody_holds_an_office_and_nothing_is_read(app, unread, monkeypatch) -> None:
     monkeypatch.setattr(config.get(), "roster", None)
 
