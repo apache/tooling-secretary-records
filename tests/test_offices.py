@@ -21,7 +21,11 @@ and `bea` - and a 503, not a 403, where a route needs an office before the chart
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import contextlib
+import http.server
+import threading
+import time
+from typing import TYPE_CHECKING, Any
 
 import asfquart.session
 import pytest
@@ -29,6 +33,9 @@ import pytest
 from app import access, config, offices
 from app.models.role import Role
 from tests.fakes import roster
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 def _session(uid: str) -> asfquart.session.ClientSession:
@@ -110,17 +117,70 @@ def test_a_proxy_s_error_page_is_quoted_as_its_title() -> None:
     """A proxy answers 503 with a page while the roster starts: a log holds its title, not its markup."""
     assert offices._words(APACHE_503) == "503 Service Unavailable"
     assert offices._words("the org chart is not read yet") == "the org chart is not read yet"
+    untitled = "<html><title> </title><body>down</body></html>"
+    assert offices._words(untitled) == untitled, "an empty title says nothing, so the page is quoted as it is"
 
 
-async def test_a_reading_that_fails_says_what_stands_and_when_it_is_read_again(
-    app, unread, monkeypatch, caplog
-) -> None:
+@contextlib.contextmanager
+def _proxy_answering_503(body: str) -> Iterator[str]:
+    """A proxy in front of a roster that has not started: every path answers 503 with a page."""
+
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            page = body.encode()
+            self.send_response(503)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *_args: Any) -> None:
+            return None
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+async def test_a_reading_that_fails_with_a_proxy_s_page_logs_its_title(app, unread, monkeypatch, caplog) -> None:
+    with _proxy_answering_503(APACHE_503) as url:
+        async with app.app_context():
+            monkeypatch.setattr(config.get().roster, "url", url)
+            with caplog.at_level("WARNING", logger="app.offices"):
+                await offices.refresh()
+
+    assert "the roster answered 503: 503 Service Unavailable:" not in caplog.text, "the title is not quoted twice"
+    assert "UnreadError: the roster answered 503: 503 Service Unavailable" in caplog.text
+    assert "<html>" not in caplog.text
+    assert "there is no reading yet and the next reading is in 60 s" in caplog.text
+
+
+async def test_a_page_with_many_unclosed_titles_is_read_in_bounded_part(app, unread, monkeypatch, caplog) -> None:
+    """`_TITLE` scans what it is given: a body of a million `<title` is not read whole."""
+    with _proxy_answering_503("<html>" + "<title " * 150_000) as url:
+        async with app.app_context():
+            monkeypatch.setattr(config.get().roster, "url", url)
+            began = time.monotonic()
+            with caplog.at_level("WARNING", logger="app.offices"):
+                await offices.refresh()
+            took = time.monotonic() - began
+
+    assert "the roster answered 503" in caplog.text
+    assert took < 2, "a scan of the whole body would block the loop for as long as the body is long"
+
+
+async def test_a_reading_that_fails_after_one_says_that_it_stands(app, unread, monkeypatch, caplog) -> None:
     async with app.app_context():
+        await offices.refresh()
         monkeypatch.setattr(config.get().roster, "url", _nowhere())
         with caplog.at_level("WARNING", logger="app.offices"):
             await offices.refresh()
 
-    assert f"the last reading stands and the next is in {offices.STALE_SECONDS} s" in caplog.text
+    assert f"the last reading stands and the next reading is in {offices.STALE_SECONDS} s" in caplog.text
 
 
 async def test_without_a_roster_nobody_holds_an_office_and_nothing_is_read(app, unread, monkeypatch) -> None:

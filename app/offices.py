@@ -65,6 +65,8 @@ FIRST_READING_SECONDS: Final = 10.0
 minute, and the app serves meanwhile."""
 
 _TIMEOUT: Final = aiohttp.ClientTimeout(total=15)
+_ERROR_BODY_BYTES: Final = 4096
+"""How much of an answer that is not the chart is read: enough to quote, and bounded for `_TITLE`, which scans it."""
 _HTML_PAGE: Final = re.compile(r"\s*<(?:!doctype\s+html|html)\b", re.IGNORECASE)
 _TITLE: Final = re.compile(r"<title\b[^>]*>(.*?)</title\s*>", re.IGNORECASE | re.DOTALL)
 
@@ -135,7 +137,7 @@ def _words(text: str) -> str:
     """What an answer says: the title of an HTML page, which is what a proxy answers while the roster starts, or the
     answer as it is."""
     title = _TITLE.search(text) if _HTML_PAGE.match(text) else None
-    return " ".join(html.unescape(title.group(1)).split()) if title else text
+    return " ".join(html.unescape(title.group(1)).split()) or text if title else text
 
 
 async def _chart(url: str) -> Any:
@@ -145,7 +147,8 @@ async def _chart(url: str) -> Any:
     ):
         if answer.status != 200:
             # 503 before the roster has read its record: it says so in words, which are kept for the log
-            raise UnreadError(f"the roster answered {answer.status}: {_words(await answer.text())[:200]}")
+            said = (await answer.content.read(_ERROR_BODY_BYTES)).decode("utf-8", errors="replace")
+            raise UnreadError(f"the roster answered {answer.status}: {_words(said)[:200]}")
         return await answer.json(content_type=None)
 
 
@@ -161,8 +164,8 @@ async def refresh() -> None:
     except (aiohttp.ClientError, TimeoutError, ValueError, UnreadError) as error:
         _READ.failed = True
         _LOGGER.warning(
-            "the holders of the Secretary's offices were not read again, the last reading stands and the next is in "
-            "%d s: %s: %s",
+            "the holders of the Secretary's offices were not read again, %s and the next reading is in %d s: %s: %s",
+            "the last reading stands" if _READ.holders is not None else "there is no reading yet",
             STALE_SECONDS,
             type(error).__name__,
             error,
