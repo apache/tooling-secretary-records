@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import importlib
+import importlib.util
 import os
 import pathlib
 import sys
@@ -44,6 +46,10 @@ would then be another answer on every run."""
 PYTHON_VERSION = "3.x"
 """What the server status page says the interpreter is: the record is of the app, and two runs of the
 same commit on two machines, or on one machine a patch release apart, must record the same thing."""
+
+VERSION = "v0.0.0.dev0-snapshot"
+COMMIT = "0000000"
+"""What the build says it is (`app.version`). Read from git, so it is another answer on every commit."""
 
 STATIC_ASSETS = pathlib.Path(__file__).resolve().parent / "static-assets"
 """A built bundle's stand-in: a manifest and the files it names, so that a page links the same names
@@ -180,6 +186,16 @@ def pin_the_clock() -> Any:
     """Every reading of the wall clock, `datetime.now()` and `time.time()` alike, answers `NOW` and does
     not move. Monotonic time is left alone, so a timeout still runs out."""
     return time_machine.travel(NOW, tick=False)
+
+
+def pin_the_build(monkeypatch: Any) -> None:
+    """The version and commit the footer states (`app.version`), which a page reads from the module as it renders.
+    Nothing to pin in an app that states none."""
+    if importlib.util.find_spec("app.version") is None:
+        return
+    version = importlib.import_module("app.version")
+    monkeypatch.setattr(version, "VERSION", VERSION)
+    monkeypatch.setattr(version, "COMMIT", COMMIT)
 
 
 def pin_the_assets(monkeypatch: Any) -> None:
