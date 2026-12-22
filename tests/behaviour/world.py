@@ -89,15 +89,22 @@ class Clients:
     app: Any
     by_reader: dict[str, Any]
     signed_in: dict[str, tuple[Any, ...]] = dataclasses.field(default_factory=dict)
-    """What each reader was when signed in: the roles configured for the uid, and the session's flags."""
+    """What each reader was when signed in: the roles the uid holds, and the session's flags."""
 
 
 def _standing(reader: Reader) -> Any:
+    """The roles the uid holds, by the configured lists and by the roster's offices alike: the same reading whether
+    the app takes the Secretary's offices from its configuration or from the roster (tests/fakes/roster.py)."""
     from app import config
+    from tests.fakes import roster
 
     roles = config.get().roles
+    offices = roster.holders()
+    by_office = {"secretary": offices.get("Secretary"), "assistant_secretary": offices.get("Assistant Secretary")}
     return sorted(
-        name for name in ("secretary", "assistant_secretary", "secretarial_team") if reader.uid in getattr(roles, name)
+        name
+        for name in ("secretary", "assistant_secretary", "secretarial_team")
+        if reader.uid in getattr(roles, name, ()) or by_office.get(name) == reader.uid
     )
 
 
