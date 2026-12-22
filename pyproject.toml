@@ -21,6 +21,7 @@ dependencies = [
     "alembic~=1.18",
     "asfauthz[tokens,quart]",
     "asfquart~=0.2.0",
+    "dunamai~=1.26",
     "markdown~=3.10",
     "pydantic~=2.13",
     "pypdf~=7.0",
