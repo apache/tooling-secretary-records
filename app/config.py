@@ -97,7 +97,8 @@ class SMTPConfig(pydantic.BaseModel):
     for the Foundation's relay because nobody said not to. See `AppConfig.smtp`.
     """
 
-    host: str
+    host: str = pydantic.Field(min_length=1)
+    """The relay. An empty one is refused here: it would open the ICLA form (`AppConfig.icla_open`) and mail nothing."""
     port: int = 587
 
 

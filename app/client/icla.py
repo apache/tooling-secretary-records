@@ -44,7 +44,10 @@ _MAX_BODY: Final[int] = submission.MAX_PDF + submission.MAX_SIGNATURE + 64 * 102
 _DOCUMENTS_PER_HOUR: Final[int] = 30
 """Downloads of the filled ICLA from one address: nothing is kept or mailed, but each is a PDF built."""
 
-ICLA_CLOSED: Final = "The online ICLA form is not open yet: send your signed ICLA by email, as before"
+ICLA_CLOSED: Final = (
+    "The online ICLA form is not open yet: send your signed ICLA by email, as before"
+    " (https://www.apache.org/licenses/contributor-agreements.html#submitting)"
+)
 """What a request of the form is answered where it does not take submissions (`AppConfig.icla_open`)."""
 
 _RECENT: Final[dict[str, collections.deque[float]]] = {}

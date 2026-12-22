@@ -455,6 +455,11 @@ def test_the_form_is_open_with_a_relay_or_in_dev_mode(relay: bool, dev_mode: boo
     assert _ICLA_OPEN(settings) is is_open
 
 
+def test_a_relay_with_no_host_is_refused_rather_than_opening_the_form() -> None:
+    with pytest.raises(pydantic.ValidationError):
+        config.AppConfig.model_validate({"smtp": {"host": ""}})
+
+
 @pytest.fixture
 def form_closed(running_app, monkeypatch) -> None:
     """The suite's configuration as it is: no relay, and not in dev mode."""
@@ -468,7 +473,8 @@ async def test_a_closed_form_says_how_to_send_an_icla_by_email_instead(running_a
     assert 'data-testid="icla-closed"' in page
     assert "contributor-agreements.html#submitting" in page
     assert 'id="icla-form"' not in page, "no form to fill in"
-    assert "js/pages/icla" not in page, "and no island to draw one"
+    # the island's script is the page's only module, by whatever name a build gave it
+    assert 'type="module"' not in page, "and no island to draw one"
 
 
 async def test_a_closed_form_takes_nothing_and_builds_nothing(running_app, form_closed, mailed) -> None:
