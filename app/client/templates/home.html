@@ -20,6 +20,9 @@
     {% if current_user.has_any_role(secretarial_roles) %}
       {# The island reads the submissions (assets/src/js/components/SubmissionQueue.svelte). #}
       <div id="submission-queue"></div>
+    {% elif offices_unread %}
+      {# Before the roster has been read, nobody can be told they hold no office (app/offices.py). #}
+      <p data-testid="offices-unread">{{ offices_unread }}.</p>
     {% else %}
       <p data-testid="no-access">
         The queue holds personal data, so only the Secretary, the Assistant Secretary and the

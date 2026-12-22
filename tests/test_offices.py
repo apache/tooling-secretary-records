@@ -73,6 +73,22 @@ def test_a_vacancy_is_nobody_and_an_answer_that_is_no_chart_is_unread() -> None:
         offices.holders_in(["not an entry"])
 
 
+def test_an_answer_without_the_board_is_not_the_roster_s_chart() -> None:
+    """The roster's chart always has the board: an empty list, from a proxy or a stub, would otherwise be read as
+    nobody in either office until the next hourly reading."""
+    with pytest.raises(offices.UnreadError):
+        offices.holders_in([])
+    with pytest.raises(offices.UnreadError):
+        offices.holders_in(roster.ORGCHART[1:])
+
+
+def test_two_entries_of_one_office_both_hold_it() -> None:
+    """As the roster's own roles read the chart: every entry of the office's name."""
+    chart = [*roster.ORGCHART, {**roster.ORGCHART[2], "id": "secretary-2", "holder": "eli"}]
+
+    assert offices.holders_in(chart)[Role.SECRETARY] == {"ada", "eli"}
+
+
 async def test_a_reading_that_fails_keeps_what_was_read_last(app, unread, monkeypatch) -> None:
     async with app.app_context():
         await offices.refresh()
@@ -92,7 +108,16 @@ async def test_without_a_roster_nobody_holds_an_office_and_nothing_is_read(app, 
 
     assert not offices.stale()
     assert access.roles_of(_session("ada")) == frozenset()
-    assert offices.said(Role.SECRETARY) == "nobody, as the roster has it"
+    assert offices.said(Role.SECRETARY) == "nobody: no roster is configured"
+
+
+def test_a_config_that_still_names_the_officers_says_they_are_not_read(caplog) -> None:
+    with caplog.at_level("WARNING", logger="app.config"):
+        roles = config.RolesConfig.model_validate({"secretary": ["ada"], "secretarial_team": ["cy"]})
+
+    assert roles.secretarial_team == ["cy"]
+    assert "roles.secretary and roles.assistant_secretary are not read" in caplog.text
+    assert "roster.url" in caplog.text
 
 
 @pytest.mark.parametrize(("stale", "read"), [(True, True), (False, False)], ids=["stale", "fresh"])
@@ -173,12 +198,46 @@ async def test_before_the_holders_are_read_the_team_still_reads_the_queue(authen
 
 
 async def test_a_route_that_needs_no_office_still_refuses_with_a_403(authenticated_client, monkeypatch) -> None:
-    """The admin pages are an admin's: an office would not open them, so unread is no reason for a 503."""
+    """Acting as another role is an admin's: an office would not allow it, so unread is no reason for a 503."""
     client = await _unread_after_startup(authenticated_client, monkeypatch, "zed")
+    monkeypatch.setattr(config.get().base, "dev_mode", True)
 
-    response = await client.get("/admin/server-status")
+    response = await client.post("/dev/assume", form={"role": ""})
 
     assert response.status_code == 403
+
+
+async def test_after_a_reading_that_fails_somebody_holding_no_office_is_refused_with_a_403(
+    authenticated_client, monkeypatch
+) -> None:
+    """Only the first reading leaves an office unknown: once one has succeeded, a failed one keeps its answer."""
+    client = await authenticated_client("zed")
+    monkeypatch.setattr(config.get().roster, "url", _nowhere())
+    await offices.refresh()
+    assert offices.stale()
+
+    assert (await client.get("/api/submissions")).status_code == 403
+
+
+async def test_before_the_holders_are_read_the_home_page_does_not_say_the_secretary_holds_no_role(
+    authenticated_client, monkeypatch
+) -> None:
+    client = await _unread_after_startup(authenticated_client, monkeypatch, "ada")
+
+    page = await (await client.get("/")).get_data(as_text=True)
+
+    assert 'data-testid="no-access"' not in page
+    assert 'data-testid="offices-unread"' in page
+    assert access.OFFICES_UNREAD.replace("'", "&#39;") in page
+
+
+async def test_once_the_holders_are_read_the_home_page_says_who_may_see_the_queue(authenticated_client) -> None:
+    client = await authenticated_client("zed")
+
+    page = await (await client.get("/")).get_data(as_text=True)
+
+    assert 'data-testid="offices-unread"' not in page
+    assert 'data-testid="no-access"' in page
 
 
 async def test_the_server_status_page_says_who_holds_each_office(authenticated_client) -> None:

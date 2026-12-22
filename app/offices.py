@@ -67,8 +67,8 @@ _TIMEOUT: Final = aiohttp.ClientTimeout(total=15)
 
 @dataclasses.dataclass
 class _Read:
-    holders: dict[Role, str] | None = None
-    """The holder of each office, by the role it gives; None until the first reading succeeds."""
+    holders: dict[Role, frozenset[str]] | None = None
+    """The holders of each office, by the role it gives; None until the first reading succeeds."""
     failed: bool = False
     """Whether the last reading failed."""
 
@@ -92,31 +92,39 @@ def stale() -> bool:
 
 def said(role: Role) -> str:
     """Who holds the office that gives `role`, in words, for the server status page."""
+    if config.get().roster is None:
+        return "nobody: no roster is configured"
     if _READ.holders is None:
         return "not read from the roster yet"
-    held = _READ.holders.get(role) or "nobody, as the roster has it"
+    held = ", ".join(sorted(_READ.holders.get(role, ()))) or "nobody, as the roster has it"
     return f"{held} (the roster's last reading failed)" if _READ.failed else held
 
 
 def roles_of(uid: str) -> frozenset[Role]:
     """The offices `uid` holds, as last read: none until the first reading (`unread`)."""
-    return frozenset(role for role, holder in (_READ.holders or {}).items() if holder == uid)
+    return frozenset(role for role, holders in (_READ.holders or {}).items() if uid in holders)
 
 
-def holders_in(chart: Any) -> dict[Role, str]:
-    """The holder of each office the chart names, but the vacancy. `UnreadError` for an answer that is not a chart."""
+def holders_in(chart: Any) -> dict[Role, frozenset[str]]:
+    """The holders of each office the chart names, but the vacancy: every entry of an office's name, as the roster's
+    own roles read them. `UnreadError` for an answer that is not the roster's chart, which always has the board."""
     if not isinstance(chart, list):
         raise UnreadError(f"the org chart is not a list: {type(chart).__name__}")
-    found: dict[Role, str] = {}
+    found: dict[Role, set[str]] = {}
+    board = False
     for entry in chart:
         if not isinstance(entry, dict):
             raise UnreadError(f"an entry of the org chart is not an object: {type(entry).__name__}")
+        board = board or entry.get("kind") == "board"
         name = entry.get("name")
         role = OFFICES.get(name) if isinstance(name, str) else None
         holder = entry.get("holder")
         if role is not None and isinstance(holder, str) and holder and holder != VACANT:
-            found[role] = holder
-    return found
+            found.setdefault(role, set()).add(holder)
+    if not board:
+        # an empty list from a proxy or a stub would otherwise take both offices away until the next hourly reading
+        raise UnreadError("the org chart has no board: not the roster's answer")
+    return {role: frozenset(holders) for role, holders in found.items()}
 
 
 async def _chart(url: str) -> Any:
@@ -170,6 +178,8 @@ def setup(app: quart.Quart) -> None:
 
     @app.before_serving
     async def start_reading() -> None:
+        if config.get().roster is None:
+            _LOGGER.warning("no roster is configured (roster.url): nobody holds the Secretary's offices")
         try:
             await asyncio.wait_for(_refresh_guarded(), FIRST_READING_SECONDS)
         except TimeoutError:

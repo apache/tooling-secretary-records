@@ -19,13 +19,16 @@
 
 from __future__ import annotations
 
+import logging
 import pathlib
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import pydantic
 
 if TYPE_CHECKING:
     from asfquart.base import QuartApp
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 class BaseConfig(pydantic.BaseModel):
@@ -104,6 +107,17 @@ class RolesConfig(pydantic.BaseModel):
 
     secretarial_team: list[str] = []
     """uids of the members appointed to help the Secretary."""
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _no_configured_offices(cls, data: Any) -> Any:
+        # a config written before #43 still names the officers here, and would otherwise lose them without a word
+        if isinstance(data, dict) and {"secretary", "assistant_secretary"} & data.keys():
+            _LOGGER.warning(
+                "roles.secretary and roles.assistant_secretary are not read: the holders of the offices are read "
+                "from the roster (roster.url)"
+            )
+        return data
 
 
 class IclaConfig(pydantic.BaseModel):
