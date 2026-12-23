@@ -29,7 +29,7 @@ import asfquart.generics
 import quart_schema
 from asfauthz.quart import bearer_token, service_callers
 
-from app import access, db, oauth_endpoint, offices, security_headers, version
+from app import access, admins, db, oauth_endpoint, offices, security_headers, version
 from app.models.role import DOCUMENTATION_ROLES
 
 if TYPE_CHECKING:
@@ -153,6 +153,7 @@ def create_app(
     _register_routes(quart_app)
     _setup_context(quart_app, app_config)
     offices.setup(quart_app)
+    admins.setup(quart_app)
 
     @quart_app.after_serving
     async def shutdown() -> None:

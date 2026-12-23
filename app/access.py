@@ -17,9 +17,10 @@
 
 """Who is signed in, which roles they hold, and the decorators that refuse everybody else.
 
-Roles are worked out per request from the session and the configuration, and never stored on
-the session: a uid taken off the configured list loses the role on the next request rather than
-when the cookie expires. There are two exceptions, and each stores a choice, never a grant. The
+Roles are worked out per request from the session, the configuration and what is read from the roster
+and the directory (`app.offices`, `app.admins`), and never stored on the session: a uid taken off the
+configured list loses the role on the next request, and one taken out of a group or an office on the next
+reading, rather than when the cookie expires. There are two exceptions, and each stores a choice, never a grant. The
 end-to-end harness's test login names the roles it wants (see `e2e_login` in app/client/routes.py),
 honoured only while SR_E2E is set, which no deployed instance sets. And an admin on an instance in
 dev mode may choose to act as a secretarial role, to test what that role sees (`assumed_roles_of`):
@@ -39,11 +40,12 @@ import quart
 from asfquart.auth import AuthenticationFailed, Requirements
 from asfquart.base import ASFQuartException
 
-from app import config, offices
+from app import admins, config, offices
 from app.models.role import Role
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from typing import NoReturn
 
 E2E_ROLES_KEY = "e2e_roles"
 """Where the test login keeps the roles it was asked for, in the session's metadata."""
@@ -53,6 +55,12 @@ OFFICES_UNREAD: Final = (
     " minute"
 )
 """What a route that needs an office answers, 503, before the roster's org chart has been read once (app.offices)."""
+
+ADMINS_UNREAD: Final = (
+    "Secretary records has not been able to read from the directory who the admins are yet: try again in a minute"
+)
+"""What a route that needs the admin role answers, 503, before the directory's groups have been read once
+(app.admins)."""
 
 ASSUMED_ROLES_KEY = "assumed_roles"
 """Where an admin in dev mode keeps the role they chose to act as, in the session's metadata."""
@@ -118,8 +126,9 @@ def _held_roles_of(client_session: asfquart.session.ClientSession) -> frozenset[
     roles: set[Role] = set(offices.roles_of(uid))
     if uid in config.get().roles.secretarial_team:
         roles.add(Role.SECRETARIAL_TEAM)
-    # Tooling maintains the instance, as in BAT; infra-root may too.
-    if client_session.is_root or "tooling" in (client_session.committees or []):
+    # Tooling maintains the instance, as in BAT; infra-root may too: the members of the directory's groups
+    # (app.admins), and not what the session says of the PMCs somebody is on
+    if admins.is_admin(uid):
         roles.add(Role.ADMIN)
 
     if e2e_enabled():
@@ -167,6 +176,16 @@ def role_refusal(roles: Sequence[Role], to: str) -> str:
     return f"Only users with role {listed} can {to}"
 
 
+def refuse(roles: Sequence[Role], to: str) -> NoReturn:
+    """Refuse somebody who holds none of `roles`: 403 - or 503, where what makes them hold one has not been read yet
+    (`app.admins`, `app.offices`), which does not say that they may not."""
+    if admins.unread() and Role.ADMIN in roles:
+        quart.abort(503, description=ADMINS_UNREAD)
+    if offices.unread() and Role.SECRETARY in roles:
+        quart.abort(503, description=OFFICES_UNREAD)
+    quart.abort(403, description=role_refusal(roles, to))
+
+
 def require_role(*roles: Role, to: str):
     """Refuse anyone holding none of `roles`, before the route body runs.
 
@@ -186,10 +205,7 @@ def require_role(*roles: Role, to: str):
         async def wrapper(*args, **kwargs) -> Any:
             user = await user_or_abort()
             if not user.has_any_role(roles):
-                if offices.unread() and Role.SECRETARY in roles:
-                    # nobody can be said not to hold an office before the roster has been read: not a 403
-                    quart.abort(503, description=OFFICES_UNREAD)
-                quart.abort(403, description=role_refusal(roles, to))
+                refuse(roles, to)
             return await func(*args, **kwargs)
 
         return wrapper

@@ -184,8 +184,9 @@ class AppConfig(pydantic.BaseModel):
     logging: LoggingConfig = LoggingConfig()
     records: RecordsConfig = RecordsConfig()
     directory: ServiceConfig | None = None
-    """Where the directory answers: its keys are read there to check the JWTs it signs. None, and no service may call
-    this one."""
+    """Where the directory answers: the admins are read from its groups there (`app.admins`), by the JWT this service
+    signs, and its keys are read there to check the JWTs it signs. None, and nobody is an admin, and no service may
+    call this one."""
     roster: ServiceConfig | None = None
     """Where the roster answers: the holders of the Secretary's offices are read from its public org chart there
     (`app.offices`), and it is not called with a token. None, and nobody holds the Secretary's or the Assistant

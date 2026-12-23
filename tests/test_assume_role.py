@@ -64,8 +64,9 @@ async def test_an_admin_acts_as_the_role_chosen_and_stays_an_admin(dev_mode, aut
 
 
 async def _tooling_admin(app: Any, authenticated_client: Any) -> Any:
-    """An admin the way OAuth makes one: on the Tooling PMC by the session, holding no role the test login grants."""
-    client = await authenticated_client("pmc-admin", "")
+    """An admin the way OAuth makes one: on the Tooling PMC by the session and in the group the directory names, holding
+    no role the test login grants (`eve`, tests/fakes/directory.py)."""
+    client = await authenticated_client("eve", "")
     async with client.session_transaction() as session:
         stored = dict(session[app.app_id])
         stored.update(pmcs=["tooling"], isMember=True, isRoot=False, projects=["tooling"])

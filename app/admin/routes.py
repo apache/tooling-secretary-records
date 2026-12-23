@@ -30,7 +30,7 @@ import quart
 import quart_schema
 import sqlalchemy
 
-from app import config, db, offices
+from app import admins, config, db, offices
 from app.db.models import DBBase
 
 from . import ADMIN
@@ -68,6 +68,7 @@ async def server_status() -> str:
             ("Secretary", offices.said("Secretary")),
             ("Assistant Secretary", offices.said("Assistant Secretary")),
             ("Secretarial team", ", ".join(app_config.roles.secretarial_team) or "nobody configured"),
+            ("Admins", admins.said()),
         ],
     )
 
