@@ -297,6 +297,8 @@ STEPS: tuple[Step, ...] = (
             ("anonymous", "signed-in", "secretary", "assistant-secretary", "secretarial-team")
         )
     ),
+    # the one choice that is the same whether or not the Assistant Secretary is a role of its own
+    _assume("dev-assume-secretarial-team-as-root", 12, "root", "secretarial_team"),
 )
 """The writes, in the order they are made, each standing on the ones before it. The submissions they keep are
 3 and 4, after the two the fixture holds (`world.keep_the_submissions`)."""
