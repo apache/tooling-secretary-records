@@ -33,6 +33,7 @@ import pytest
 from app import access, config, offices
 from app.models.role import Role
 from tests.fakes import roster
+from tests.role_helpers import roles_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -61,9 +62,9 @@ async def test_the_holders_of_the_two_offices_hold_their_roles(app, unread) -> N
         await offices.refresh()
 
     assert not offices.stale()
-    assert access.roles_of(_session("ada")) == {Role.SECRETARY}
-    assert access.roles_of(_session("bea")) == {Role.SECRETARY}, "the Assistant Secretary holds the same role"
-    assert access.roles_of(_session("dan")) == frozenset(), "the President holds no role here"
+    assert roles_of(_session("ada")) == {Role.SECRETARY}
+    assert roles_of(_session("bea")) == {Role.SECRETARY}, "the Assistant Secretary holds the same role"
+    assert roles_of(_session("dan")) == frozenset(), "the President holds no role here"
 
 
 def test_a_vacancy_is_nobody_and_an_answer_that_is_no_chart_is_unread() -> None:
@@ -103,7 +104,7 @@ async def test_a_reading_that_fails_keeps_what_was_read_last(app, unread, monkey
         await offices.refresh()
 
     assert offices.stale(), "read again soon"
-    assert access.roles_of(_session("ada")) == {Role.SECRETARY}
+    assert roles_of(_session("ada")) == {Role.SECRETARY}
     assert offices.said("Secretary") == "ada (the roster's last reading failed)"
 
 
@@ -190,7 +191,7 @@ async def test_without_a_roster_nobody_holds_an_office_and_nothing_is_read(app, 
         await offices.refresh()
 
     assert not offices.stale()
-    assert access.roles_of(_session("ada")) == frozenset()
+    assert roles_of(_session("ada")) == frozenset()
     assert offices.said("Secretary") == "nobody: no roster is configured"
 
 

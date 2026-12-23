@@ -15,19 +15,18 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""The roles a signed-in person can hold here (REQUIREMENTS.md, section 2)."""
+"""The roles a signed-in person can hold here (REQUIREMENTS.md, section 2): the library's (`asfauthz.roles.Role`), of
+which this tool grants and asks for these."""
 
 from __future__ import annotations
 
-import enum
+from asfauthz.roles import Role
 
+__all__ = ["DOCUMENTATION_ROLES", "ROLES", "SECRETARIAL_ROLES", "Role"]
 
-class Role(enum.StrEnum):
-    SECRETARY = enum.auto()
-    """The Secretary and the Assistant Secretary: the same rights, as in the other Tooling services."""
-    SECRETARIAL_TEAM = enum.auto()
-    ADMIN = enum.auto()
-
+ROLES: tuple[Role, ...] = (Role.SECRETARY, Role.SECRETARIAL_TEAM, Role.ADMIN)
+"""The roles this tool grants. The Secretary and the Assistant Secretary hold the first, as in the other Tooling
+services."""
 
 SECRETARIAL_ROLES: tuple[Role, ...] = (Role.SECRETARY, Role.SECRETARIAL_TEAM)
 """The roles that may see the queue at all (R-1): it holds personal data, so reading is theirs

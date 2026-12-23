@@ -14,38 +14,40 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+"""Who is signed in, which roles they hold, and the source of those roles for the library's gate (`asfauthz`).
 
-"""Who is signed in, which roles they hold, and the decorators that refuse everybody else.
+The gate is the library's (`asfauthz.quart.access.require_role`). It asks `Roles` over the source here, at each
+request, so what makes somebody hold a role is read again for each check: a uid taken off the configured list loses
+the role on the next request, and one taken out of a group or an office on the next reading (`app.admins`,
+`app.offices`), rather than when the cookie expires. Until the first reading of either, the source says so
+(`Holding.unread`), and a check that would refuse for lack of that role answers 503 and not 403.
 
-Roles are worked out per request from the session, the configuration and what is read from the roster
-and the directory (`app.offices`, `app.admins`), and never stored on the session: a uid taken off the
-configured list loses the role on the next request, and one taken out of a group or an office on the next
-reading, rather than when the cookie expires. There are two exceptions, and each stores a choice, never a grant. The
-end-to-end harness's test login names the roles it wants (see `e2e_login` in app/client/routes.py),
-honoured only while SR_E2E is set, which no deployed instance sets. And an admin on an instance in
-dev mode may choose to act as a secretarial role, to test what that role sees (`assumed_roles_of`):
-the choice is kept on the session, and honoured only while the person is still an admin.
+There are two exceptions to roles worked out per request, and each stores a choice, never a grant. The end-to-end
+harness's test login names the roles it wants (see `e2e_login` in app/client/routes.py), honoured only while SR_E2E
+is set, which no deployed instance sets. And an admin on an instance in dev mode may choose to act as a secretarial
+role, to test what that role sees (`holding_of`): the choice is kept on the session, and honoured only while the
+person is still an admin. Both are read from the session of the request, and only where it is the uid's asked about.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import functools
 import os
 import urllib.parse
 from typing import TYPE_CHECKING, Any, Final
 
-import asfquart.session
+import asfquart
 import quart
+from asfauthz.quart import access as gate
+from asfauthz.quart.session import UserSession
+from asfauthz.roles import Holding, Roles
 from asfquart.auth import AuthenticationFailed, Requirements
-from asfquart.base import ASFQuartException
 
 from app import admins, config, offices
-from app.models.role import Role
+from app.models.role import ROLES, Role
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from typing import NoReturn
+    from collections.abc import Mapping, Sequence
 
 E2E_ROLES_KEY = "e2e_roles"
 """Where the test login keeps the roles it was asked for, in the session's metadata."""
@@ -98,31 +100,10 @@ class User:
         return [str(role) for role in Role if role in self.roles]
 
 
-def roles_of(client_session: asfquart.session.ClientSession) -> frozenset[Role]:
-    """What the person holds on this request: their own roles, and those an admin in dev mode acts as."""
-    held = _held_roles_of(client_session)
-    return held | assumed_roles_of(client_session, held)
-
-
-def assumed_roles_of(
-    client_session: asfquart.session.ClientSession, held: frozenset[Role] | None = None
-) -> frozenset[Role]:
-    """The roles an admin chose to act as, or none. Only on an instance in dev mode, whose banner says it holds
-    no production data, and only for somebody who is an admin on this request: a choice outlives the cookie's
-    admin only until the next request. A name that is not an assumable role is ignored."""
-    if not config.get().base.dev_mode:
-        return frozenset()
-    if Role.ADMIN not in (_held_roles_of(client_session) if held is None else held):
-        return frozenset()
-    chosen = (client_session.metadata or {}).get(ASSUMED_ROLES_KEY, [])
-    if not isinstance(chosen, list):
-        return frozenset()
-    return frozenset(role for role in ASSUMABLE if str(role) in chosen)
-
-
-def _held_roles_of(client_session: asfquart.session.ClientSession) -> frozenset[Role]:
-    uid = str(client_session.uid)
-    # the Secretary's offices as the roster's record has them, read from it (app.offices); the team configured
+def holding_of(uid: str, metadata: Mapping[str, Any] | None = None) -> Holding:
+    """What `uid` holds on this request: their own roles, those an admin in dev mode acts as, and the roles whose
+    holders have not been read yet. `metadata` is the session's, where the session is the uid's."""
+    metadata = metadata or {}
     roles: set[Role] = set(offices.roles_of(uid))
     if uid in config.get().roles.secretarial_team:
         roles.add(Role.SECRETARIAL_TEAM)
@@ -130,34 +111,76 @@ def _held_roles_of(client_session: asfquart.session.ClientSession) -> frozenset[
     # (app.admins), and not what the session says of the PMCs somebody is on
     if admins.is_admin(uid):
         roles.add(Role.ADMIN)
-
     if e2e_enabled():
-        for name in (client_session.metadata or {}).get(E2E_ROLES_KEY, []):
+        for name in metadata.get(E2E_ROLES_KEY, []):
             try:
-                roles.add(Role(name))
+                role = Role(name)
             except ValueError:
                 continue
+            if role in ROLES:
+                roles.add(role)
+    held = frozenset(roles)
+    unread = {
+        **({Role.SECRETARY: OFFICES_UNREAD} if offices.unread() else {}),
+        **({Role.ADMIN: ADMINS_UNREAD} if admins.unread() else {}),
+    }
+    return Holding(roles=held, assumed=_assumed(held, metadata), unread=unread)
 
-    return frozenset(roles)
+
+def _assumed(held: frozenset[Role], metadata: Mapping[str, Any]) -> frozenset[Role]:
+    """The roles an admin chose to act as, or none. Only on an instance in dev mode, whose banner says it holds
+    no production data, and only for somebody who is an admin on this request: a choice outlives the cookie's
+    admin only until the next request. A name that is not an assumable role is ignored."""
+    if not config.get().base.dev_mode or Role.ADMIN not in held:
+        return frozenset()
+    chosen = metadata.get(ASSUMED_ROLES_KEY, [])
+    if not isinstance(chosen, list):
+        return frozenset()
+    return frozenset(role for role in ASSUMABLE if str(role) in chosen)
+
+
+def _metadata_of(uid: str) -> Mapping[str, Any]:
+    """The metadata of the signed-in session, where it is `uid`'s: where the test login and the choice to act as a
+    role are kept. The cookie's own session, as `asfauthz` reads the roles a session dropped."""
+    if not quart.has_request_context():
+        return {}
+    raw = quart.session.get(asfquart.APP.app_id)  # pyright: ignore [reportAttributeAccessIssue]
+    if not isinstance(raw, dict) or str(raw.get("uid")) != uid:  # pyright: ignore [reportUnknownMemberType]
+        return {}
+    metadata = raw.get("metadata")  # pyright: ignore [reportUnknownMemberType, reportUnknownVariableType]
+    return metadata if isinstance(metadata, dict) else {}  # pyright: ignore [reportUnknownVariableType]
+
+
+class _Source:
+    """The roles of everybody signed in: each holds what `holding_of` says, which may be nothing. No uid is unknown
+    here, so a person with no role is refused with the roles named, and may still ask who they are (`/api/me`)."""
+
+    def holding(self, uid: str) -> Holding:
+        return holding_of(uid, _metadata_of(uid))
+
+
+def roles() -> Roles:
+    return Roles(_Source())
+
+
+def serve() -> None:
+    """Answer every role check of the library's gate from this source."""
+    gate.serve_roles(roles)
 
 
 async def current_user() -> User | None:
-    try:
-        client_session = await asfquart.session.read()
-    except ASFQuartException as ex:
-        # Credentials asfquart takes no login by are somebody not signed in: a Basic header, since asfquart 0.2
-        # leaves Basic off, is a 401, and a scheme it has no login for at all is a 501
-        if ex.errorcode not in (401, 501):
-            raise
+    user_session = await UserSession.create()
+    client = user_session.client_session
+    if client is None:
         return None
-    # Secretary records keeps no server-side session store, so what is read is a ClientSession or nothing
-    if not isinstance(client_session, asfquart.session.ClientSession):
-        return None
+    uid = str(client.uid)
+    held = gate.roles()
+    mine = frozenset(role for role in ROLES if held.holds(uid, role))
     return User(
-        uid=str(client_session.uid),
-        fullname=str(client_session.fullname or client_session.uid),
-        roles=roles_of(client_session),
-        assumed=assumed_roles_of(client_session),
+        uid=uid,
+        fullname=str(client.fullname or uid),
+        roles=mine,
+        assumed=frozenset(role for role in mine if not held.holds_of_record(uid, role)),
     )
 
 
@@ -167,50 +190,6 @@ async def user_or_abort() -> User:
     if user is None:
         raise AuthenticationFailed(Requirements.E_NOT_LOGGED_IN, errorcode=401)
     return user
-
-
-def role_refusal(roles: Sequence[Role], to: str) -> str:
-    """ "Only users with role 'secretary' can file a document", for any number of roles."""
-    named = [f"'{role}'" for role in roles]
-    listed = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} or {named[-1]}"
-    return f"Only users with role {listed} can {to}"
-
-
-def refuse(roles: Sequence[Role], to: str) -> NoReturn:
-    """Refuse somebody who holds none of `roles`: 403 - or 503, where what makes them hold one has not been read yet
-    (`app.admins`, `app.offices`), which does not say that they may not."""
-    if admins.unread() and Role.ADMIN in roles:
-        quart.abort(503, description=ADMINS_UNREAD)
-    if offices.unread() and Role.SECRETARY in roles:
-        quart.abort(503, description=OFFICES_UNREAD)
-    quart.abort(403, description=role_refusal(roles, to))
-
-
-def require_role(*roles: Role, to: str):
-    """Refuse anyone holding none of `roles`, before the route body runs.
-
-    `to` completes the refusal - `to="file a document"` - so the message reads as the thing
-    being refused rather than as the check that refused it. Every mutating route carries one
-    (REQUIREMENTS.md, section 5), and so does every route that reads the queue (R-1).
-
-    It aborts rather than returning a body, so that each blueprint answers in its own idiom: the
-    API as text, the pages through the client's 403 page. Innermost of a route's decorators,
-    under any `quart_schema` ones, which inspect the function they wrap.
-    """
-    if not roles:
-        raise ValueError("require_role needs at least one role")
-
-    def decorator(func):
-        @functools.wraps(func)
-        async def wrapper(*args, **kwargs) -> Any:
-            user = await user_or_abort()
-            if not user.has_any_role(roles):
-                refuse(roles, to)
-            return await func(*args, **kwargs)
-
-        return wrapper
-
-    return decorator
 
 
 def cross_site() -> bool:

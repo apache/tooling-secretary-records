@@ -56,7 +56,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-asfauthz = { git = "https://github.com/apache/tooling-authz", rev = "7d343d7ce27815332260db7b55a0e4ba28e5004f" }
+asfauthz = { git = "https://github.com/apache/tooling-authz", rev = "e83e28ca7a00168dd37c0967d37cd97bbf909da6" }
 
 [tool.uv]
 required-version = ">=0.12.2"

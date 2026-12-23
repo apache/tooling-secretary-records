@@ -23,9 +23,9 @@ from __future__ import annotations
 from typing import Any, Final
 
 import quart
+from asfauthz.quart.access import require_role
 
 from app import db
-from app.access import require_role
 from app.icla import submission as icla_submission
 from app.models.role import SECRETARIAL_ROLES
 
