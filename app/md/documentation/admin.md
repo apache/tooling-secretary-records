@@ -12,14 +12,13 @@ nothing a submitter wrote, typed or signed, and no admin reads those.
 
 *Server status*, below it in the sidebar, says when the instance started, whether
 it is in dev mode, which database it runs on and which migration it is at,
-whether outgoing mail is configured, and who holds each of the three secretarial
-roles.
+whether outgoing mail is configured, who holds each of the Secretary's two offices, and
+the secretarial team.
 
 ## Acting as a role, on a dev instance
 
 On an instance in dev mode, which says so in a banner on every page, *Act as* in
-that banner lets an admin see what the Secretary, the Assistant Secretary or the
-secretarial team sees. Choose a role and *Apply*; choose *Admin only* to stop.
+that banner lets an admin see what the Secretary or the secretarial team sees. Choose a role and *Apply*; choose *Admin only* to stop.
 The choice is kept on your session alone, and you stay an admin: you are acting as
 the other role besides, and the banner says so.
 

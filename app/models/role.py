@@ -24,12 +24,12 @@ import enum
 
 class Role(enum.StrEnum):
     SECRETARY = enum.auto()
-    ASSISTANT_SECRETARY = enum.auto()
+    """The Secretary and the Assistant Secretary: the same rights, as in the other Tooling services."""
     SECRETARIAL_TEAM = enum.auto()
     ADMIN = enum.auto()
 
 
-SECRETARIAL_ROLES: tuple[Role, ...] = (Role.SECRETARY, Role.ASSISTANT_SECRETARY, Role.SECRETARIAL_TEAM)
+SECRETARIAL_ROLES: tuple[Role, ...] = (Role.SECRETARY, Role.SECRETARIAL_TEAM)
 """The roles that may see the queue at all (R-1): it holds personal data, so reading is theirs
 alone. Admin is not among them - Tooling maintains the instance, and does not read the mail."""
 

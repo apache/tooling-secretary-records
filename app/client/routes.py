@@ -155,7 +155,7 @@ class DocSection:
 
 _DOC_SECTIONS: Final[tuple[DocSection, ...]] = (
     DocSection("overview", "What this tool is for"),
-    DocSection("secretary", "Secretary and Assistant Secretary", (Role.SECRETARY, Role.ASSISTANT_SECRETARY)),
+    DocSection("secretary", "Secretary and Assistant Secretary", (Role.SECRETARY,)),
     DocSection("secretarial-team", "Secretarial team", (Role.SECRETARIAL_TEAM,)),
     DocSection("admin", "Admin", (Role.ADMIN,)),
 )

@@ -46,9 +46,9 @@ if TYPE_CHECKING:
 
 _LOGGER: Final = logging.getLogger(__name__)
 
-OFFICES: Final[dict[str, Role]] = {"Secretary": Role.SECRETARY, "Assistant Secretary": Role.ASSISTANT_SECRETARY}
-"""The roster's offices by the name it gives them, as the roster's own roles read them, and the role each holder
-holds here."""
+OFFICES: Final = ("Secretary", "Assistant Secretary")
+"""The roster's offices by the name it gives them, as the roster's own roles read them. The holder of either holds
+`Role.SECRETARY` here, as in the other Tooling services."""
 
 VACANT: Final = "notinavail"
 """The uid the roster's record keeps for a seat nobody holds: never a holder."""
@@ -73,8 +73,8 @@ _TITLE: Final = re.compile(r"<title\b[^>]*>(.*?)</title\s*>", re.IGNORECASE | re
 
 @dataclasses.dataclass
 class _Read:
-    holders: dict[Role, frozenset[str]] | None = None
-    """The holders of each office, by the role it gives; None until the first reading succeeds."""
+    holders: dict[str, frozenset[str]] | None = None
+    """The holders of each office, by its name; None until the first reading succeeds."""
     failed: bool = False
     """Whether the last reading failed."""
 
@@ -96,41 +96,42 @@ def stale() -> bool:
     return _READ.holders is None or _READ.failed
 
 
-def said(role: Role) -> str:
-    """Who holds the office that gives `role`, in words, for the server status page."""
+def said(office: str) -> str:
+    """Who holds `office`, in words, for the server status page."""
     if config.get().roster is None:
         return "nobody: no roster is configured"
     if _READ.holders is None:
         return "not read from the roster yet"
-    held = ", ".join(sorted(_READ.holders.get(role, ()))) or "nobody, as the roster has it"
+    held = ", ".join(sorted(_READ.holders.get(office, ()))) or "nobody, as the roster has it"
     return f"{held} (the roster's last reading failed)" if _READ.failed else held
 
 
 def roles_of(uid: str) -> frozenset[Role]:
     """The offices `uid` holds, as last read: none until the first reading (`unread`)."""
-    return frozenset(role for role, holders in (_READ.holders or {}).items() if uid in holders)
+    held = any(uid in holders for holders in (_READ.holders or {}).values())
+    return frozenset({Role.SECRETARY}) if held else frozenset()
 
 
-def holders_in(chart: Any) -> dict[Role, frozenset[str]]:
+def holders_in(chart: Any) -> dict[str, frozenset[str]]:
     """The holders of each office the chart names, but the vacancy: every entry of an office's name, as the roster's
     own roles read them. `UnreadError` for an answer that is not the roster's chart, which always has the board."""
     if not isinstance(chart, list):
         raise UnreadError(f"the org chart is not a list: {type(chart).__name__}")
-    found: dict[Role, set[str]] = {}
+    found: dict[str, set[str]] = {}
     board = False
     for entry in chart:
         if not isinstance(entry, dict):
             raise UnreadError(f"an entry of the org chart is not an object: {type(entry).__name__}")
         board = board or entry.get("kind") == "board"
         name = entry.get("name")
-        role = OFFICES.get(name) if isinstance(name, str) else None
+        office = name if name in OFFICES else None
         holder = entry.get("holder")
-        if role is not None and isinstance(holder, str) and holder and holder != VACANT:
-            found.setdefault(role, set()).add(holder)
+        if office is not None and isinstance(holder, str) and holder and holder != VACANT:
+            found.setdefault(office, set()).add(holder)
     if not board:
         # an empty list from a proxy or a stub would otherwise take both offices away until the next hourly reading
         raise UnreadError("the org chart has no board: not the roster's answer")
-    return {role: frozenset(holders) for role, holders in found.items()}
+    return {office: frozenset(holders) for office, holders in found.items()}
 
 
 def _words(text: str) -> str:
