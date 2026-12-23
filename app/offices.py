@@ -29,7 +29,6 @@ who may not. Without a roster (`roster` unset) nobody holds an office, and nothi
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import html
 import logging
@@ -38,7 +37,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import aiohttp
 
-from app import config
+from app import config, readings
 from app.models.role import Role
 
 if TYPE_CHECKING:
@@ -165,50 +164,44 @@ async def refresh() -> None:
     except (aiohttp.ClientError, TimeoutError, ValueError, UnreadError) as error:
         _READ.failed = True
         _LOGGER.warning(
-            "the holders of the Secretary's offices were not read again, %s and the next reading is in %d s: %s: %s",
-            "the last reading stands" if _READ.holders is not None else "there is no reading yet",
-            STALE_SECONDS,
+            "the holders of the Secretary's offices were not read again, %s: %s: %s",
+            readings.then(_READ.holders is not None, STALE_SECONDS),
             type(error).__name__,
             error,
         )
 
 
 async def _refresh_guarded() -> None:
-    try:
-        await refresh()
-    except Exception:
-        # one reading that fails as nothing expected does not end the ones after it
-        _LOGGER.exception("the holders of the Secretary's offices could not be read again")
-        _READ.failed = True
+    await readings.guarded(refresh, _failed, "the holders of the Secretary's offices")
+
+
+def _failed() -> None:
+    _READ.failed = True
 
 
 async def read_again_while_serving() -> None:
     """Until cancelled: the holders read again every `STALE_SECONDS` while `stale`, and every `FRESH_SECONDS`
     otherwise."""
-    while True:
-        await asyncio.sleep(STALE_SECONDS if stale() else FRESH_SECONDS)
-        await _refresh_guarded()
+    await readings.again(stale, _refresh_guarded, lambda: STALE_SECONDS, lambda: FRESH_SECONDS)
+
+
+def _before() -> None:
+    if config.get().roster is None:
+        _LOGGER.warning("no roster is configured (roster.url): nobody holds the Secretary's offices")
+
+
+def _timed_out() -> None:
+    _READ.failed = True
+    _LOGGER.warning("the holders of the Secretary's offices were not read within %ss", FIRST_READING_SECONDS)
 
 
 def setup(app: quart.Quart) -> None:
     """Read the holders while the app serves: the first reading as it starts serving, waited for up to
     `FIRST_READING_SECONDS`, and the later ones in the background until it shuts down."""
-    reading: list[asyncio.Task[None]] = []
-
-    @app.before_serving
-    async def start_reading() -> None:
-        if config.get().roster is None:
-            _LOGGER.warning("no roster is configured (roster.url): nobody holds the Secretary's offices")
-        try:
-            await asyncio.wait_for(_refresh_guarded(), FIRST_READING_SECONDS)
-        except TimeoutError:
-            _READ.failed = True
-            _LOGGER.warning("the holders of the Secretary's offices were not read within %ss", FIRST_READING_SECONDS)
-        reading.append(asyncio.ensure_future(read_again_while_serving()))
-
-    @app.after_serving
-    async def stop_reading() -> None:
-        for task in reading:
-            task.cancel()
-        await asyncio.gather(*reading, return_exceptions=True)
-        reading.clear()
+    readings.serve(
+        app,
+        readings.Notes(before=_before, timed_out=_timed_out),
+        first=_refresh_guarded,
+        first_seconds=lambda: FIRST_READING_SECONDS,
+        later=read_again_while_serving,
+    )

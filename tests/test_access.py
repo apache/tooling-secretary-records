@@ -18,7 +18,7 @@
 import asfquart.session
 import pytest
 
-from app import access
+from app import access, admins
 from app.models.role import Role
 
 
@@ -43,10 +43,20 @@ def test_a_uid_on_no_list_holds_nothing(app):
     assert access.roles_of(_session("zed")) == frozenset()
 
 
-def test_tooling_and_root_are_admins_and_nothing_more(app):
-    assert access.roles_of(_session("zed", committees=["tooling"])) == {Role.ADMIN}
-    assert access.roles_of(_session("zed", is_root=True)) == {Role.ADMIN}
-    assert access.roles_of(_session("zed", committees=["httpd"])) == frozenset()
+async def _read_admins(app) -> None:
+    """The admins read from the directory's stand-in: `eve` is in `cn=tooling` and `rootonly` in
+    `cn=infrastructure-root` (tests/fakes/directory.py)."""
+    async with app.app_context():
+        await admins.refresh()
+
+
+async def test_the_members_of_the_groups_are_admins_and_nothing_more(app):
+    await _read_admins(app)
+
+    assert access.roles_of(_session("eve")) == {Role.ADMIN}
+    assert access.roles_of(_session("rootonly")) == {Role.ADMIN}
+    assert access.roles_of(_session("zed", committees=["tooling"])) == frozenset(), "the session does not say"
+    assert access.roles_of(_session("zed", is_root=True)) == frozenset(), "the session does not say"
 
 
 def test_the_test_login_grants_nothing_unless_e2e_is_on(app, monkeypatch):
@@ -84,17 +94,19 @@ def _dev_mode(on: bool) -> None:
     config.get().base.dev_mode = on
 
 
-def test_an_admin_in_dev_mode_holds_the_role_they_chose_beside_admin(app):
+async def test_an_admin_in_dev_mode_holds_the_role_they_chose_beside_admin(app):
+    await _read_admins(app)
     _dev_mode(True)
-    session = _session("zed", committees=["tooling"], assumed=["secretary"])
+    session = _session("eve", assumed=["secretary"])
 
     assert access.roles_of(session) == {Role.ADMIN, Role.SECRETARY}
     assert access.assumed_roles_of(session) == {Role.SECRETARY}
 
 
-def test_a_choice_is_nothing_where_dev_mode_is_off(app):
+async def test_a_choice_is_nothing_where_dev_mode_is_off(app):
+    await _read_admins(app)
     _dev_mode(False)
-    session = _session("zed", committees=["tooling"], assumed=["secretary"])
+    session = _session("eve", assumed=["secretary"])
 
     assert access.roles_of(session) == {Role.ADMIN}
     assert access.assumed_roles_of(session) == frozenset()
@@ -111,7 +123,8 @@ def test_a_choice_is_nothing_to_somebody_who_is_not_an_admin(app, uid):
 
 
 @pytest.mark.parametrize("junk", ["secretary", None, 7, {"secretary": True}, ["director"], ["admin"], [None, 3], []])
-def test_a_choice_that_is_not_a_secretarial_role_is_ignored(app, junk):
+async def test_a_choice_that_is_not_a_secretarial_role_is_ignored(app, junk):
+    await _read_admins(app)
     _dev_mode(True)
 
-    assert access.roles_of(_session("zed", committees=["tooling"], assumed=junk)) == {Role.ADMIN}
+    assert access.roles_of(_session("eve", assumed=junk)) == {Role.ADMIN}

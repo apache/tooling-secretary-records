@@ -63,6 +63,8 @@ icla:
 #   iclas_txt: /x1/secretary-records/wc/officers/iclas.txt   # foundation/officers/iclas.txt; default: none
 
 # Where the directory answers: it asks every account's public name (GET /api/public-names) with a JWT it
-# signs, and its keys are read at this url. Leave it out and no service may call this one.
+# signs, and its keys are read at this url. The admins are the members of its groups cn=infrastructure-root
+# and cn=tooling, which this tool reads there with a JWT it signs. Leave it out and nobody is an admin, and no
+# service may call this one.
 # directory:
 #   url: https://directory.apache.org                        # https, or http to 127.0.0.1 only
