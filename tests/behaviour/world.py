@@ -81,10 +81,11 @@ READERS: tuple[Reader, ...] = (
     Reader("secretary", "ada"),
     Reader("assistant-secretary", "bea"),
     Reader("secretarial-team", "cy"),
-    # on the Tooling PMC by the session, which is what makes an admin
+    # an admin: on the Tooling PMC by the session, and in the group cn=tooling by the directory's stand-in
+    # (tests/fakes/directory.py)
     Reader("admin", "eve", pmcs=("tooling",)),
-    # infrastructure root and nothing else - not a member, on no committee - so that what `isRoot` alone
-    # opens is answered to somebody
+    # infrastructure root and nothing else - not a member, on no committee - so that what root alone opens is
+    # answered to somebody: `isRoot` in the session, and in the group cn=infrastructure-root by the stand-in
     Reader("root", "rootonly", is_member=False, is_root=True),
 )
 
