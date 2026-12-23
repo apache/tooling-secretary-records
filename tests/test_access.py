@@ -17,6 +17,7 @@
 
 import asfquart.session
 import pytest
+import quart
 
 from app import access, admins
 from app.models.role import Role
@@ -113,3 +114,29 @@ async def test_a_choice_that_is_not_a_secretarial_role_is_ignored(app, junk):
     _dev_mode(True)
 
     assert roles_of(_session("eve", assumed=junk)) == {Role.ADMIN}
+
+
+async def test_a_session_gives_its_grants_to_its_own_uid_and_to_no_other(app, monkeypatch):
+    """The test login's roles and the choice to act as a role are the session's: asked about somebody else they are
+    not there, or one person's grant would be everybody's."""
+    monkeypatch.setenv("SR_E2E", "1")
+    async with app.test_request_context("/"):
+        quart.session[app.app_id] = {"uid": "zed", "metadata": {access.E2E_ROLES_KEY: ["secretary"]}}
+
+        assert access.roles().holds("zed", Role.SECRETARY)
+        assert not access.roles().holds("other", Role.SECRETARY)
+        assert access.holding_of("zed", access._metadata_of("zed")).roles == {Role.SECRETARY}
+        assert access._metadata_of("other") == {}
+
+
+async def test_a_role_the_session_dropped_is_not_listed_as_held(running_app, authenticated_client):
+    client = await authenticated_client("zed", "secretary")
+    async with client.session_transaction() as session:
+        stored = dict(session[running_app.app_id])
+        stored["metadata"] = {**stored["metadata"], "dropped_roles": ["secretary"]}
+        session[running_app.app_id] = stored
+
+    me = await (await client.get("/api/me")).get_json()
+
+    assert me["roles"] == []
+    assert (await client.get("/api/submissions")).status_code == 403, "as the gate has it"

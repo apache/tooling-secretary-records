@@ -221,7 +221,7 @@ async def test_before_the_admins_are_read_a_route_that_names_the_admin_role_answ
     assert access.ADMINS_UNREAD.replace("'", "&#39;") in await response.get_data(as_text=True)
 
 
-def test_the_roles_not_read_yet_are_the_admins_and_the_offices_and_no_other(monkeypatch) -> None:
+def test_the_roles_not_read_yet_are_the_admins_and_the_offices_and_no_other(app, monkeypatch) -> None:
     """Only a check that asks for one of these is a 503, where somebody holds none it asks for (`asfauthz`)."""
     monkeypatch.setattr(admins, "_READ", admins._Read())
     monkeypatch.setattr(offices, "_READ", offices._Read())
@@ -232,7 +232,7 @@ def test_the_roles_not_read_yet_are_the_admins_and_the_offices_and_no_other(monk
     }
 
 
-def test_nothing_is_not_read_once_both_are_read(monkeypatch) -> None:
+def test_nothing_is_not_read_once_both_are_read(app, monkeypatch) -> None:
     monkeypatch.setattr(admins, "_READ", admins._Read(admins=frozenset()))
     monkeypatch.setattr(offices, "_READ", offices._Read(holders={}))
 

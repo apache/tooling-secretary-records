@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, Final
 import asfquart
 import quart
 from asfauthz.quart import access as gate
-from asfauthz.quart.session import UserSession
+from asfauthz.quart.session import UserSession, get_dropped_roles
 from asfauthz.roles import Holding, Roles
 from asfquart.auth import AuthenticationFailed, Requirements
 
@@ -174,7 +174,7 @@ async def current_user() -> User | None:
     if client is None:
         return None
     uid = str(client.uid)
-    held = gate.roles()
+    held = gate.roles().without(get_dropped_roles())
     mine = frozenset(role for role in ROLES if held.holds(uid, role))
     return User(
         uid=uid,
