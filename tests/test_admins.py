@@ -291,3 +291,20 @@ async def test_the_admins_are_read_again_while_serving(app, unread, monkeypatch)
             looping.cancel()
 
     assert reads > 1
+
+
+def test_a_missing_directory_is_said_as_the_app_starts(app, monkeypatch, caplog) -> None:
+    monkeypatch.setattr(config.get(), "directory", None)
+
+    with caplog.at_level("WARNING", logger="app.admins"):
+        admins._before()
+
+    assert "nobody is an admin" in caplog.text
+
+
+def test_a_first_reading_not_done_in_time_is_a_failed_one(unread, caplog) -> None:
+    with caplog.at_level("WARNING", logger="app.admins"):
+        admins._timed_out()
+
+    assert admins.stale()
+    assert "not read within" in caplog.text

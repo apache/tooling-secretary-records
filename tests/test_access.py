@@ -71,7 +71,12 @@ def test_the_test_login_grants_nothing_unless_e2e_is_on(app, monkeypatch):
 
 def test_a_name_that_is_not_a_role_is_ignored(app, monkeypatch):
     monkeypatch.setenv("SR_E2E", "1")
-    assert roles_of(_session("zed", e2e_roles=["director", "admin"])) == {Role.ADMIN}
+    assert roles_of(_session("zed", e2e_roles=["director", "admin"])) == {Role.ADMIN}, "a role of the library's"
+    assert roles_of(_session("zed", e2e_roles=["nonsense", "admin"])) == {Role.ADMIN}, "no role at all"
+
+
+def test_without_a_request_nothing_of_a_session_is_known(app):
+    assert access._metadata_of("zed") == {}
 
 
 def _dev_mode(on: bool) -> None:

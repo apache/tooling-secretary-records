@@ -331,3 +331,20 @@ async def test_the_server_status_page_says_who_holds_each_office(authenticated_c
 
     assert "<td>ada</td>" in page
     assert "<td>bea</td>" in page
+
+
+def test_a_missing_roster_is_said_as_the_app_starts(app, monkeypatch, caplog) -> None:
+    monkeypatch.setattr(config.get(), "roster", None)
+
+    with caplog.at_level("WARNING", logger="app.offices"):
+        offices._before()
+
+    assert "nobody holds the Secretary's offices" in caplog.text
+
+
+def test_a_first_reading_not_done_in_time_is_a_failed_one(unread, caplog) -> None:
+    with caplog.at_level("WARNING", logger="app.offices"):
+        offices._timed_out()
+
+    assert offices.stale()
+    assert "not read within" in caplog.text
