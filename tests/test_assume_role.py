@@ -94,8 +94,8 @@ async def test_an_admin_by_the_committee_keeps_everything_else_of_the_session_wh
 
 async def test_choosing_none_goes_back_to_being_an_admin_only(dev_mode, authenticated_client) -> None:
     client = await authenticated_client("eve", "admin")
-    await _assume(client, "assistant_secretary")
-    assert await _roles(client) == ["assistant_secretary", "admin"]
+    await _assume(client, "secretarial_team")
+    assert await _roles(client) == ["secretarial_team", "admin"]
 
     await _assume(client, "")
 
@@ -113,7 +113,9 @@ async def test_the_choice_is_one_role_at_a_time(dev_mode, authenticated_client) 
     assert await _roles(client) == ["secretarial_team", "admin"]
 
 
-@pytest.mark.parametrize("choice", ["admin", "director", "SECRETARY", "secretary,secretarial_team", " secretary"])
+@pytest.mark.parametrize(
+    "choice", ["admin", "director", "SECRETARY", "secretary,secretarial_team", " secretary", "assistant_secretary"]
+)
 async def test_only_a_secretarial_role_can_be_chosen_and_admin_is_not_one(
     dev_mode, authenticated_client, choice
 ) -> None:
@@ -126,7 +128,7 @@ async def test_only_a_secretarial_role_can_be_chosen_and_admin_is_not_one(
     assert await _roles(client) == ["secretary", "admin"], "a refused choice changes nothing"
 
 
-@pytest.mark.parametrize("roles", ["", "secretary", "assistant_secretary", "secretarial_team"])
+@pytest.mark.parametrize("roles", ["", "secretary", "secretarial_team"])
 async def test_only_an_admin_may_choose(dev_mode, authenticated_client, roles) -> None:
     client = await authenticated_client("mallory", roles)
     before = await _roles(client)
@@ -226,7 +228,7 @@ async def test_the_switcher_is_offered_to_an_admin_in_dev_mode_and_to_nobody_els
     assert 'data-testid="assume-role"' in on
     for who in (secretary, signed_out):
         assert 'data-testid="assume-role"' not in await (await who.get("/")).get_data(as_text=True)
-    for label in ("Admin only", "Secretary", "Assistant Secretary", "Secretarial team"):
+    for label in ("Admin only", "Secretary", "Secretarial team"):
         assert re.search(rf">\s*{label}\s*</option>", on), label
     assert re.search(r'value="secretarial_team"\s+selected', acting)
     assert not re.search(r'value="secretary"\s+selected', acting)

@@ -62,7 +62,7 @@ async def test_the_holders_of_the_two_offices_hold_their_roles(app, unread) -> N
 
     assert not offices.stale()
     assert access.roles_of(_session("ada")) == {Role.SECRETARY}
-    assert access.roles_of(_session("bea")) == {Role.ASSISTANT_SECRETARY}
+    assert access.roles_of(_session("bea")) == {Role.SECRETARY}, "the Assistant Secretary holds the same role"
     assert access.roles_of(_session("dan")) == frozenset(), "the President holds no role here"
 
 
@@ -93,7 +93,7 @@ def test_two_entries_of_one_office_both_hold_it() -> None:
     """As the roster's own roles read the chart: every entry of the office's name."""
     chart = [*roster.ORGCHART, {**roster.ORGCHART[2], "id": "secretary-2", "holder": "eli"}]
 
-    assert offices.holders_in(chart)[Role.SECRETARY] == {"ada", "eli"}
+    assert offices.holders_in(chart)["Secretary"] == {"ada", "eli"}
 
 
 async def test_a_reading_that_fails_keeps_what_was_read_last(app, unread, monkeypatch) -> None:
@@ -104,7 +104,7 @@ async def test_a_reading_that_fails_keeps_what_was_read_last(app, unread, monkey
 
     assert offices.stale(), "read again soon"
     assert access.roles_of(_session("ada")) == {Role.SECRETARY}
-    assert offices.said(Role.SECRETARY) == "ada (the roster's last reading failed)"
+    assert offices.said("Secretary") == "ada (the roster's last reading failed)"
 
 
 APACHE_503 = (
@@ -191,7 +191,7 @@ async def test_without_a_roster_nobody_holds_an_office_and_nothing_is_read(app, 
 
     assert not offices.stale()
     assert access.roles_of(_session("ada")) == frozenset()
-    assert offices.said(Role.SECRETARY) == "nobody: no roster is configured"
+    assert offices.said("Secretary") == "nobody: no roster is configured"
 
 
 def test_a_config_that_still_names_the_officers_says_they_are_not_read(caplog) -> None:

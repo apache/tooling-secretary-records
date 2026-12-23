@@ -3,7 +3,6 @@
 // summary that leaves a role out tells the reader they hold less than they do.
 const ROLE_NAMES: Record<string, string> = {
   secretary: 'Secretary',
-  assistant_secretary: 'Assistant Secretary',
   secretarial_team: 'secretarial team',
   admin: 'Admin'
 };
@@ -12,7 +11,7 @@ export function roleName(role: string): string {
   return ROLE_NAMES[role] ?? role;
 }
 
-// "Secretary", "Secretary and Admin", "Assistant Secretary, secretarial team and Admin".
+// "Secretary", "Secretary and Admin", "Secretary, secretarial team and Admin".
 export function describeRoles(roles: readonly string[]): string {
   const names = roles.map(roleName);
   if (names.length === 0) {

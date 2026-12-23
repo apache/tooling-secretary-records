@@ -59,7 +59,6 @@ ASSUMED_ROLES_KEY = "assumed_roles"
 
 ASSUMABLE: Final[dict[Role, str]] = {
     Role.SECRETARY: "Secretary",
-    Role.ASSISTANT_SECRETARY: "Assistant Secretary",
     Role.SECRETARIAL_TEAM: "Secretarial team",
 }
 """The roles an admin may act as in dev mode, and what each is called. Never Admin itself: the admin stays one,
@@ -187,7 +186,7 @@ def require_role(*roles: Role, to: str):
         async def wrapper(*args, **kwargs) -> Any:
             user = await user_or_abort()
             if not user.has_any_role(roles):
-                if offices.unread() and any(role in offices.OFFICES.values() for role in roles):
+                if offices.unread() and Role.SECRETARY in roles:
                     # nobody can be said not to hold an office before the roster has been read: not a 403
                     quart.abort(503, description=OFFICES_UNREAD)
                 quart.abort(403, description=role_refusal(roles, to))

@@ -68,8 +68,8 @@ def test_the_refusal_names_every_role_that_would_have_done():
         == "Only users with role 'secretary' can file a document"
     )
     assert (
-        access.role_refusal([Role.SECRETARY, Role.ASSISTANT_SECRETARY, Role.ADMIN], "look")
-        == "Only users with role 'secretary', 'assistant_secretary' or 'admin' can look"
+        access.role_refusal([Role.SECRETARY, Role.SECRETARIAL_TEAM, Role.ADMIN], "look")
+        == "Only users with role 'secretary', 'secretarial_team' or 'admin' can look"
     )
 
 
