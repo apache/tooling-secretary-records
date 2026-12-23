@@ -29,13 +29,13 @@ from typing import TYPE_CHECKING, Any
 import asfquart.session
 import jwt
 import pytest
-import werkzeug.exceptions
 from asfauthz.quart import service_callers
 from asfauthz.service_identity import DIRECTORY, SECRETARY_RECORDS, tokens
 
 from app import access, admins, config, offices
 from app.models.role import Role
 from tests.fakes import directory
+from tests.role_helpers import roles_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -64,9 +64,9 @@ async def test_the_members_of_the_two_groups_are_admins(app, unread) -> None:
         await admins.refresh()
 
     assert not admins.stale()
-    assert access.roles_of(_session("eve")) == {Role.ADMIN}, "on the Tooling PMC"
-    assert access.roles_of(_session("rootonly")) == {Role.ADMIN}, "infrastructure root"
-    assert Role.ADMIN not in access.roles_of(_session("ada")), "the Secretary is no admin"
+    assert roles_of(_session("eve")) == {Role.ADMIN}, "on the Tooling PMC"
+    assert roles_of(_session("rootonly")) == {Role.ADMIN}, "infrastructure root"
+    assert Role.ADMIN not in roles_of(_session("ada")), "the Secretary is no admin"
 
 
 async def test_the_session_no_longer_makes_an_admin(app, unread) -> None:
@@ -74,18 +74,18 @@ async def test_the_session_no_longer_makes_an_admin(app, unread) -> None:
     async with app.app_context():
         await admins.refresh()
 
-    assert access.roles_of(_session("mallory", pmcs=["tooling"], isRoot=True)) == frozenset()
+    assert roles_of(_session("mallory", pmcs=["tooling"], isRoot=True)) == frozenset()
 
 
 async def test_somebody_taken_out_of_the_groups_loses_the_role_with_the_next_reading(app, unread, monkeypatch) -> None:
     async with app.app_context():
         await admins.refresh()
-        assert access.roles_of(_session("eve")) == {Role.ADMIN}
+        assert roles_of(_session("eve")) == {Role.ADMIN}
         monkeypatch.setattr(directory, "ADMIN_GROUPS", {"infrastructure-root": ["rootonly"], "tooling": []})
         await admins.refresh()
 
-    assert access.roles_of(_session("eve")) == frozenset()
-    assert access.roles_of(_session("rootonly")) == {Role.ADMIN}
+    assert roles_of(_session("eve")) == frozenset()
+    assert roles_of(_session("rootonly")) == {Role.ADMIN}
 
 
 async def test_a_reading_that_fails_keeps_what_was_read_last(app, unread, monkeypatch, caplog) -> None:
@@ -96,7 +96,7 @@ async def test_a_reading_that_fails_keeps_what_was_read_last(app, unread, monkey
             await admins.refresh()
 
     assert admins.stale(), "read again soon"
-    assert access.roles_of(_session("eve")) == {Role.ADMIN}
+    assert roles_of(_session("eve")) == {Role.ADMIN}
     assert admins.said() == "eve, rootonly (the directory's last reading failed)"
     assert f"the last reading stands and the next reading is in {admins.STALE_SECONDS} s" in caplog.text
 
@@ -119,7 +119,7 @@ async def test_without_a_directory_nobody_is_an_admin_and_nothing_is_read(app, u
         await admins.refresh()
 
     assert not admins.stale()
-    assert access.roles_of(_session("eve")) == frozenset()
+    assert roles_of(_session("eve")) == frozenset()
     assert admins.said() == "nobody: no directory is configured"
 
 
@@ -221,12 +221,22 @@ async def test_before_the_admins_are_read_a_route_that_names_the_admin_role_answ
     assert access.ADMINS_UNREAD.replace("'", "&#39;") in await response.get_data(as_text=True)
 
 
-def test_a_refusal_for_a_role_the_admins_do_not_decide_is_a_403_whether_or_not_they_are_read(monkeypatch) -> None:
+def test_the_roles_not_read_yet_are_the_admins_and_the_offices_and_no_other(app, monkeypatch) -> None:
+    """Only a check that asks for one of these is a 503, where somebody holds none it asks for (`asfauthz`)."""
     monkeypatch.setattr(admins, "_READ", admins._Read())
+    monkeypatch.setattr(offices, "_READ", offices._Read())
+
+    assert access.holding_of("zed").unread == {
+        Role.ADMIN: access.ADMINS_UNREAD,
+        Role.SECRETARY: access.OFFICES_UNREAD,
+    }
+
+
+def test_nothing_is_not_read_once_both_are_read(app, monkeypatch) -> None:
+    monkeypatch.setattr(admins, "_READ", admins._Read(admins=frozenset()))
     monkeypatch.setattr(offices, "_READ", offices._Read(holders={}))
 
-    with pytest.raises(werkzeug.exceptions.Forbidden):
-        access.refuse([Role.SECRETARIAL_TEAM], "do it")
+    assert access.holding_of("zed").unread == {}
 
 
 async def test_before_the_admins_are_read_a_route_that_needs_no_admin_is_not_a_503(
@@ -281,3 +291,20 @@ async def test_the_admins_are_read_again_while_serving(app, unread, monkeypatch)
             looping.cancel()
 
     assert reads > 1
+
+
+def test_a_missing_directory_is_said_as_the_app_starts(app, monkeypatch, caplog) -> None:
+    monkeypatch.setattr(config.get(), "directory", None)
+
+    with caplog.at_level("WARNING", logger="app.admins"):
+        admins._before()
+
+    assert "nobody is an admin" in caplog.text
+
+
+def test_a_first_reading_not_done_in_time_is_a_failed_one(unread, caplog) -> None:
+    with caplog.at_level("WARNING", logger="app.admins"):
+        admins._timed_out()
+
+    assert admins.stale()
+    assert "not read within" in caplog.text

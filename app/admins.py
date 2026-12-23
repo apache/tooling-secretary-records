@@ -21,8 +21,9 @@ roster read their admins. The session says who somebody is, and no longer whethe
 The admins are read as `app.offices` reads the holders of the offices (`app.readings`): as the app starts serving,
 every hour, and every minute while the last reading failed or none has succeeded. The route asks the directory by
 the JWT this service signs. A reading that fails keeps what was read last. Until the first succeeds nobody can be
-said to be an admin or not, and a route that needs the role answers 503 (`access.require_role`) rather than the 403
-of somebody who may not. Without a directory (`directory` unset) nobody is an admin, and nothing is read.
+said to be an admin or not, and a route that needs the role answers 503 (`asfauthz`'s `require_role`, by
+`Holding.unread`) rather than the 403 of somebody who may not. Without a directory (`directory` unset) nobody is an
+admin, and nothing is read.
 """
 
 from __future__ import annotations

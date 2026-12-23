@@ -23,8 +23,8 @@ The holders are read, not asked at each check: a check is synchronous, and the r
 read as the app starts serving - waited for, for up to `FIRST_READING_SECONDS`, since the org chart is a public route
 that asks nothing of this service - then every hour, and every minute while the last reading failed or none has
 succeeded (`stale`). A reading that fails keeps what was read last. Until the first succeeds nobody can be said to
-hold an office or not, and a route that needs one answers 503 (`access.require_role`) rather than the 403 of somebody
-who may not. Without a roster (`roster` unset) nobody holds an office, and nothing is read.
+hold an office or not, and a route that needs one answers 503 (`asfauthz`'s `require_role`, by `Holding.unread`) rather
+than the 403 of somebody who may not. Without a roster (`roster` unset) nobody holds an office, and nothing is read.
 """
 
 from __future__ import annotations

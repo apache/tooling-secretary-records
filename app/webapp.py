@@ -133,6 +133,7 @@ def create_app(
     # no login here
     bearer_token.install(quart_app)
     service_callers.install(quart_app)
+    access.serve()
     oauth_endpoint.install(quart_app)
 
     # asfquart defaults the session cookie to SameSite=Strict, which makes the browser withhold
