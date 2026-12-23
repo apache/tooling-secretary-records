@@ -48,7 +48,8 @@ STALE_SECONDS: Final = 60
 a minute."""
 
 FRESH_SECONDS: Final = 3600
-"""How often the admins are read again otherwise: a member taken out of a group loses the role within the hour."""
+"""How often the admins are read again otherwise: a member taken out of a group loses the role within the hour -
+where the directory answers. A reading that fails keeps what was read last, for as long as it fails."""
 
 FIRST_READING_SECONDS: Final = 10.0
 """How long the app's startup waits for the first reading: a directory that does not answer then is read again in a
@@ -108,6 +109,9 @@ async def refresh() -> None:
         found: set[str] = set()
         for group in GROUPS:
             found |= members_in(await directory.get("api", "directory", "groups", group, "members"))
+        if not found:
+            # an empty answer, from a directory that could not read LDAP or from a stub, would take every admin away
+            raise ValueError("both groups are empty: not the directory's answer")
         _READ.admins, _READ.failed = frozenset(found), False
     except (service_http.UnavailableError, service_http.RefusedError, ValueError) as error:
         _READ.failed = True

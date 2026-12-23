@@ -42,7 +42,9 @@ cp config.yaml.example config.yaml
 # then, under roles:, e.g.  secretarial_team: [<your-asf-id>]
 ```
 
-Members of the Tooling PMC are the Admin role whatever the lists say.
+Admin is in none of the lists: an admin is a member of the directory's groups `cn=infrastructure-root` or
+`cn=tooling`, which this tool reads from the directory (`directory.url`). Without a directory nobody is an admin. The
+test login (`SR_E2E=1`, see [e2e/README.md](e2e/README.md)) can grant the role on a development instance.
 
 ### 3. Choose your development method
 

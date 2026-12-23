@@ -29,8 +29,11 @@ from typing import TYPE_CHECKING, Any
 import asfquart.session
 import jwt
 import pytest
+import werkzeug.exceptions
+from asfauthz.quart import service_callers
+from asfauthz.service_identity import DIRECTORY, SECRETARY_RECORDS, tokens
 
-from app import access, admins, config
+from app import access, admins, config, offices
 from app.models.role import Role
 from tests.fakes import directory
 
@@ -120,6 +123,20 @@ async def test_without_a_directory_nobody_is_an_admin_and_nothing_is_read(app, u
     assert admins.said() == "nobody: no directory is configured"
 
 
+async def test_an_answer_with_no_admin_in_either_group_is_not_a_reading(app, unread, monkeypatch, caplog) -> None:
+    """A directory that could not read LDAP, or a stub: an instance with nobody to maintain it is not a state to take."""
+    monkeypatch.setattr(directory, "ADMIN_GROUPS", {"infrastructure-root": [], "tooling": []})
+    async with app.app_context():
+        await admins.refresh()
+        with caplog.at_level("WARNING", logger="app.admins"):
+            monkeypatch.setattr(admins, "_READ", admins._Read(admins=frozenset({"eve"})))
+            await admins.refresh()
+
+    assert admins.stale()
+    assert admins.is_admin("eve"), "what was read last stands"
+    assert "both groups are empty" in caplog.text
+
+
 @pytest.mark.parametrize("answer", ["eve", {"members": ["eve"]}, ["eve", 3], [["eve"]]])
 def test_an_answer_that_is_no_list_of_uids_is_refused(answer: Any) -> None:
     with pytest.raises(ValueError, match="not a list of uids"):
@@ -156,17 +173,21 @@ def recording_directory() -> Iterator[tuple[str, list[str]]]:
 async def test_the_directory_is_asked_by_the_jwt_this_service_signs(
     app, unread, monkeypatch, recording_directory: tuple[str, list[str]]
 ) -> None:
-    """The directory lets Secretary records in by what the token says, and refuses a request with none."""
+    """The directory lets Secretary records in by what the token says, and refuses a request with none: each request
+    of a reading carries one, signed with a key this service publishes."""
     url, seen = recording_directory
     async with app.app_context():
         monkeypatch.setattr(config.get().directory, "url", url)
         await admins.refresh()
+        published = jwt.PyJWKSet.from_dict(tokens.jwks(service_callers.ring(SECRETARY_RECORDS)))
 
     assert len(seen) == len(admins.GROUPS)
-    scheme, _, token = seen[0].partition(" ")
-    claims = jwt.decode(token, options={"verify_signature": False})
-    assert scheme == "Bearer"
-    assert (claims["iss"], claims["aud"]) == ("svc:secretary-records", "svc:directory")
+    for header in seen:
+        scheme, _, token = header.partition(" ")
+        assert scheme == "Bearer"
+        key = published[jwt.get_unverified_header(token)["kid"]].key
+        claims = jwt.decode(token, key, algorithms=["EdDSA"], audience=DIRECTORY, leeway=60)
+        assert (claims["iss"], claims["sub"]) == (SECRETARY_RECORDS, SECRETARY_RECORDS)
 
 
 async def test_the_app_reads_the_admins_as_it_starts_serving(unread, authenticated_client) -> None:
@@ -185,6 +206,27 @@ async def test_before_the_admins_are_read_an_admin_route_answers_503(authenticat
 
     assert response.status_code == 503
     assert access.ADMINS_UNREAD in await response.get_data(as_text=True)
+
+
+async def test_before_the_admins_are_read_a_route_that_names_the_admin_role_answers_503(
+    authenticated_client, monkeypatch
+) -> None:
+    """`require_role` and the admin pages refuse alike: the documentation page names the admin role among others."""
+    client = await authenticated_client("zed")
+    monkeypatch.setattr(admins, "_READ", admins._Read())
+
+    response = await client.get("/documentation")
+
+    assert response.status_code == 503
+    assert access.ADMINS_UNREAD.replace("'", "&#39;") in await response.get_data(as_text=True)
+
+
+def test_a_refusal_for_a_role_the_admins_do_not_decide_is_a_403_whether_or_not_they_are_read(monkeypatch) -> None:
+    monkeypatch.setattr(admins, "_READ", admins._Read())
+    monkeypatch.setattr(offices, "_READ", offices._Read(holders={}))
+
+    with pytest.raises(werkzeug.exceptions.Forbidden):
+        access.refuse([Role.SECRETARIAL_TEAM], "do it")
 
 
 async def test_before_the_admins_are_read_a_route_that_needs_no_admin_is_not_a_503(

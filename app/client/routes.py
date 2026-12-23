@@ -84,8 +84,8 @@ async def assume_role() -> werkzeug.wrappers.Response:
     if choice and not chosen:
         quart.abort(400, description="Not a role to act as")
     # The cookie's own session, with the names OAuth gives its fields, and not a ClientSession spread into a dict:
-    # that stores `pmcs` as `committees`, which reads back as no committee, and an admin by the Tooling PMC would
-    # lose Admin by pressing Apply. Only the metadata changes, and write keeps the creation time.
+    # that stores `pmcs` as `committees`, which reads back as no committee, so the session would lose what OAuth
+    # gave it by pressing Apply. Only the metadata changes, and write keeps the creation time.
     raw = quart.session.get(asfquart.APP.app_id)
     if not isinstance(raw, dict):  # no session store here, and require_role has seen one: a race with its end
         quart.abort(401)
