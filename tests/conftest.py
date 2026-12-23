@@ -31,7 +31,7 @@ import yaml
 from app import config as app_config_module
 from app import db
 from app.webapp import create_app
-from tests.fakes import roster
+from tests.fakes import directory, roster
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
@@ -52,8 +52,14 @@ def roster_url() -> Iterator[str]:
     yield from roster.serving()
 
 
+@pytest.fixture(scope="session")
+def directory_url() -> Iterator[str]:
+    """Where the directory's stand-in answers the admin groups, for the whole session (tests/fakes/directory.py)."""
+    yield from directory.serving()
+
+
 @pytest.fixture
-def app(roster_url: str) -> Iterator[quart.Quart]:
+def app(roster_url: str, directory_url: str) -> Iterator[quart.Quart]:
     # A state dir of its own per test: it is where the sqlite database lands, and the default
     # (./state) is the developer's real one.
     with tempfile.TemporaryDirectory() as state_dir, tempfile.NamedTemporaryFile("w", suffix=".yaml") as config_file:
@@ -64,6 +70,7 @@ def app(roster_url: str) -> Iterator[quart.Quart]:
                 "logging": {"file": None},
                 "roles": TEST_ROLES,
                 "roster": {"url": roster_url},
+                "directory": {"url": directory_url},
             },
             config_file,
         )
