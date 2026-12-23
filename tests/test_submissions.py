@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     import pathlib
 
 ROW_KEYS = {"id", "receivedAt", "fullName", "email", "notifyProject", "signing", "mail"}
-SECRETARIAL = ("secretary", "assistant_secretary", "secretarial_team")
+SECRETARIAL = ("secretary", "secretarial_team")
 ADDRESS = "12 St James"
 
 
@@ -91,7 +91,7 @@ async def test_only_the_secretarial_roles_read_a_submission_and_an_admin_does_no
         refused = await (await authenticated_client("outsider", roles)).get(url)
         assert refused.status_code == 403, roles or "no role"
         # a page says it in the HTML of its 403 page, escaped
-        assert "Only users with role 'secretary', 'assistant_secretary' or 'secretarial_team' can read" in (
+        assert "Only users with role 'secretary' or 'secretarial_team' can read" in (
             html.unescape(await refused.get_data(as_text=True))
         )
     # nobody signed in is sent to sign in: the API answers 401, and a page redirects to the login

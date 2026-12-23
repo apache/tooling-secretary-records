@@ -67,7 +67,8 @@ class Reader:
     name: str
     uid: str | None
     pmcs: tuple[str, ...] = ()
-    """The session's committees, as LDAP would give them to OAuth. `tooling` is what makes an admin."""
+    """The session's committees, as LDAP would give them to OAuth. They make nobody an admin: the directory's groups
+    do (tests/fakes/directory.py)."""
     is_member: bool = True
     is_root: bool = False
 
@@ -76,15 +77,16 @@ READERS: tuple[Reader, ...] = (
     Reader("anonymous", None),
     # signed in, and holding no role here
     Reader("signed-in", "dan"),
-    # the three secretarial roles: the offices by the roster's stand-in (tests/fakes/roster.py), the team by the
-    # suite's configuration (tests/conftest.py, TEST_ROLES)
+    # the secretarial roles: the offices by the roster's stand-in (tests/fakes/roster.py), which both give the
+    # Secretary role, and the team by the suite's configuration (tests/conftest.py, TEST_ROLES)
     Reader("secretary", "ada"),
     Reader("assistant-secretary", "bea"),
     Reader("secretarial-team", "cy"),
-    # on the Tooling PMC by the session, which is what makes an admin
+    # an admin: in the group cn=tooling by the directory's stand-in (tests/fakes/directory.py), and on the Tooling PMC
+    # by the session, as OAuth would give it
     Reader("admin", "eve", pmcs=("tooling",)),
-    # infrastructure root and nothing else - not a member, on no committee - so that what `isRoot` alone
-    # opens is answered to somebody
+    # infrastructure root and nothing else - not a member, on no committee - so that what root alone opens is
+    # answered to somebody: `isRoot` in the session, and in the group cn=infrastructure-root by the stand-in
     Reader("root", "rootonly", is_member=False, is_root=True),
 )
 
@@ -100,14 +102,13 @@ class Clients:
 
 
 def _standing(reader: Reader) -> Any:
-    """The roles the uid holds: an office by the roster's stand-in (tests/fakes/roster.py), the team by the
-    configured list."""
+    """The roles the uid holds: the Secretary role by either office of the roster's stand-in (tests/fakes/roster.py),
+    the team by the configured list."""
     from app import config
     from tests.fakes import roster
 
     offices = roster.holders()
-    by_office = {"secretary": offices.get("Secretary"), "assistant_secretary": offices.get("Assistant Secretary")}
-    held = [name for name, holder in by_office.items() if holder == reader.uid]
+    held = ["secretary"] if reader.uid in (offices.get("Secretary"), offices.get("Assistant Secretary")) else []
     if reader.uid in config.get().roles.secretarial_team:
         held.append("secretarial_team")
     return sorted(held)

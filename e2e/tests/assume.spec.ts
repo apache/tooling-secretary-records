@@ -37,11 +37,11 @@ test('the choice stays on the page the admin was on', async ({ page }) => {
   await page.goto('/e2e/login/assume-stays?roles=admin');
   await page.goto('/documentation');
 
-  await page.getByLabel('Act as').selectOption('assistant_secretary');
+  await page.getByLabel('Act as').selectOption('secretarial_team');
   await page.getByRole('button', { name: 'Apply' }).click();
 
   await expect(page).toHaveURL(/\/documentation$/);
-  await expect(page.getByTestId('acting-as')).toContainText('Assistant Secretary');
+  await expect(page.getByTestId('acting-as')).toContainText('Secretarial team');
 });
 
 test('somebody who is not an admin is not offered it and is refused if they ask', async ({ page }) => {

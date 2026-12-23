@@ -19,9 +19,9 @@
 
 import quart
 import sqlmodel
+from asfauthz.quart.access import require_role
 
 from app import db
-from app.access import require_role
 from app.api import API
 from app.icla import submission
 from app.models.role import SECRETARIAL_ROLES

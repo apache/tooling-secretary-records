@@ -30,9 +30,8 @@ import quart
 import quart_schema
 import sqlalchemy
 
-from app import config, db, offices
+from app import admins, config, db, offices
 from app.db.models import DBBase
-from app.models.role import Role
 
 from . import ADMIN
 from . import server_log as logs
@@ -66,9 +65,10 @@ async def server_status() -> str:
             ("Database", str(db.db_path())),
             ("Database revision", await _database_revision() or "none"),
             ("Outgoing mail", app_config.smtp.host if app_config.smtp is not None else "none - no smtp block"),
-            ("Secretary", offices.said(Role.SECRETARY)),
-            ("Assistant Secretary", offices.said(Role.ASSISTANT_SECRETARY)),
+            ("Secretary", offices.said("Secretary")),
+            ("Assistant Secretary", offices.said("Assistant Secretary")),
             ("Secretarial team", ", ".join(app_config.roles.secretarial_team) or "nobody configured"),
+            ("Admins", admins.said()),
         ],
     )
 

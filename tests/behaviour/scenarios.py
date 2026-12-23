@@ -282,9 +282,10 @@ STEPS: tuple[Step, ...] = (
         mail=True,
     ),
     Step("dev-mode-pages", datetime.datetime(2025, 4, 3, 9, 0, tzinfo=datetime.UTC), _dev_pages, dev_mode=True),
-    # the readers who may: an admin by the Tooling PMC, and one by being infrastructure root
+    # the readers who may: an admin by the group cn=tooling, and one by the group cn=infrastructure-root
     _assume("dev-assume-secretary", 1, "admin", "secretary"),
-    _assume("dev-assume-assistant-secretary-as-root", 2, "root", "assistant_secretary"),
+    # the Assistant Secretary is no role of its own, as it holds the Secretary role: the choice is refused
+    _assume("dev-assume-assistant-secretary-refused", 2, "root", "assistant_secretary"),
     _assume("dev-assume-none", 3, "admin", ""),
     # what it refuses: Admin itself, a page of another site, an instance that is not in dev mode, and everybody
     # who is not an admin
@@ -297,6 +298,8 @@ STEPS: tuple[Step, ...] = (
             ("anonymous", "signed-in", "secretary", "assistant-secretary", "secretarial-team")
         )
     ),
+    # an admin acting as the secretarial team
+    _assume("dev-assume-secretarial-team-as-root", 12, "root", "secretarial_team"),
 )
 """The writes, in the order they are made, each standing on the ones before it. The submissions they keep are
 3 and 4, after the two the fixture holds (`world.keep_the_submissions`)."""

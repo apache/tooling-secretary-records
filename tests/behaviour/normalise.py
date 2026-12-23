@@ -89,6 +89,22 @@ RULES: tuple[Rule, ...] = (
         leaves=("?state=open", "?state=0123456789abcdef", '"state": "0123456789abcdef0123456789abcdef"'),
     ),
     Rule(
+        "service-key",
+        re.compile(r"(\"kid\": \"svc:[a-z-]+/|\"x\": \")[A-Za-z0-9_-]{43}(?=\")"),
+        r"\1[key]",
+        "The key pair the service makes the first time it signs a request (`asfauthz.service_identity`), from"
+        " `cryptography`'s random source: its id is the thumbprint of the public key, which `/.well-known/jwks.json`"
+        " publishes. That a key is published, and its algorithm, curve and use, are kept.",
+        rewrites=(
+            (
+                '"kid": "svc:secretary-records/fBEe-pi-iAVV-usWJIHMwtsx3WLPir58NtRFBHC93G4"',
+                '"kid": "svc:secretary-records/[key]"',
+            ),
+            ('"x": "bZrK4omSeYvyIn_2cyZ30uHRzFiSEJuNL9jyN0g2gpQ"', '"x": "[key]"'),
+        ),
+        leaves=('"kid": "svc:secretary-records/short"', '"x": "short"', '"crv": "Ed25519"', '"keys": []'),
+    ),
+    Rule(
         "session-cookie",
         re.compile(r"^(set-cookie: [^=;]+=)[^;\n]*", re.MULTILINE),
         r"\1[value]",

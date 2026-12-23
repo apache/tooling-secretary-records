@@ -21,7 +21,11 @@ and `bea` - and a 503, not a 403, where a route needs an office before the chart
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import contextlib
+import http.server
+import threading
+import time
+from typing import TYPE_CHECKING, Any
 
 import asfquart.session
 import pytest
@@ -29,6 +33,10 @@ import pytest
 from app import access, config, offices
 from app.models.role import Role
 from tests.fakes import roster
+from tests.role_helpers import roles_of
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 def _session(uid: str) -> asfquart.session.ClientSession:
@@ -54,9 +62,9 @@ async def test_the_holders_of_the_two_offices_hold_their_roles(app, unread) -> N
         await offices.refresh()
 
     assert not offices.stale()
-    assert access.roles_of(_session("ada")) == {Role.SECRETARY}
-    assert access.roles_of(_session("bea")) == {Role.ASSISTANT_SECRETARY}
-    assert access.roles_of(_session("dan")) == frozenset(), "the President holds no role here"
+    assert roles_of(_session("ada")) == {Role.SECRETARY}
+    assert roles_of(_session("bea")) == {Role.SECRETARY}, "the Assistant Secretary holds the same role"
+    assert roles_of(_session("dan")) == frozenset(), "the President holds no role here"
 
 
 def test_a_vacancy_is_nobody_and_an_answer_that_is_no_chart_is_unread() -> None:
@@ -86,7 +94,7 @@ def test_two_entries_of_one_office_both_hold_it() -> None:
     """As the roster's own roles read the chart: every entry of the office's name."""
     chart = [*roster.ORGCHART, {**roster.ORGCHART[2], "id": "secretary-2", "holder": "eli"}]
 
-    assert offices.holders_in(chart)[Role.SECRETARY] == {"ada", "eli"}
+    assert offices.holders_in(chart)["Secretary"] == {"ada", "eli"}
 
 
 async def test_a_reading_that_fails_keeps_what_was_read_last(app, unread, monkeypatch) -> None:
@@ -96,8 +104,84 @@ async def test_a_reading_that_fails_keeps_what_was_read_last(app, unread, monkey
         await offices.refresh()
 
     assert offices.stale(), "read again soon"
-    assert access.roles_of(_session("ada")) == {Role.SECRETARY}
-    assert offices.said(Role.SECRETARY) == "ada (the roster's last reading failed)"
+    assert roles_of(_session("ada")) == {Role.SECRETARY}
+    assert offices.said("Secretary") == "ada (the roster's last reading failed)"
+
+
+APACHE_503 = (
+    '<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">\n<html><head>\n<title>503 Service Unavailable</title>\n'
+    "</head><body>\n<h1>Service Unavailable</h1>\n<p>Please try again later.</p>\n</body></html>\n"
+)
+
+
+def test_a_proxy_s_error_page_is_quoted_as_its_title() -> None:
+    """A proxy answers 503 with a page while the roster starts: a log holds its title, not its markup."""
+    assert offices._words(APACHE_503) == "503 Service Unavailable"
+    assert offices._words("the org chart is not read yet") == "the org chart is not read yet"
+    untitled = "<html><title> </title><body>down</body></html>"
+    assert offices._words(untitled) == untitled, "an empty title says nothing, so the page is quoted as it is"
+
+
+@contextlib.contextmanager
+def _proxy_answering_503(body: str) -> Iterator[str]:
+    """A proxy in front of a roster that has not started: every path answers 503 with a page."""
+
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            page = body.encode()
+            self.send_response(503)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *_args: Any) -> None:
+            return None
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+async def test_a_reading_that_fails_with_a_proxy_s_page_logs_its_title(app, unread, monkeypatch, caplog) -> None:
+    with _proxy_answering_503(APACHE_503) as url:
+        async with app.app_context():
+            monkeypatch.setattr(config.get().roster, "url", url)
+            with caplog.at_level("WARNING", logger="app.offices"):
+                await offices.refresh()
+
+    assert "the roster answered 503: 503 Service Unavailable:" not in caplog.text, "the title is not quoted twice"
+    assert "UnreadError: the roster answered 503: 503 Service Unavailable" in caplog.text
+    assert "<html>" not in caplog.text
+    assert "there is no reading yet and the next reading is in 60 s" in caplog.text
+
+
+async def test_a_page_with_many_unclosed_titles_is_read_in_bounded_part(app, unread, monkeypatch, caplog) -> None:
+    """`_TITLE` scans what it is given: a body of a million `<title` is not read whole."""
+    with _proxy_answering_503("<html>" + "<title " * 150_000) as url:
+        async with app.app_context():
+            monkeypatch.setattr(config.get().roster, "url", url)
+            began = time.monotonic()
+            with caplog.at_level("WARNING", logger="app.offices"):
+                await offices.refresh()
+            took = time.monotonic() - began
+
+    assert "the roster answered 503" in caplog.text
+    assert took < 2, "a scan of the whole body would block the loop for as long as the body is long"
+
+
+async def test_a_reading_that_fails_after_one_says_that_it_stands(app, unread, monkeypatch, caplog) -> None:
+    async with app.app_context():
+        await offices.refresh()
+        monkeypatch.setattr(config.get().roster, "url", _nowhere())
+        with caplog.at_level("WARNING", logger="app.offices"):
+            await offices.refresh()
+
+    assert f"the last reading stands and the next reading is in {offices.STALE_SECONDS} s" in caplog.text
 
 
 async def test_without_a_roster_nobody_holds_an_office_and_nothing_is_read(app, unread, monkeypatch) -> None:
@@ -107,8 +191,8 @@ async def test_without_a_roster_nobody_holds_an_office_and_nothing_is_read(app, 
         await offices.refresh()
 
     assert not offices.stale()
-    assert access.roles_of(_session("ada")) == frozenset()
-    assert offices.said(Role.SECRETARY) == "nobody: no roster is configured"
+    assert roles_of(_session("ada")) == frozenset()
+    assert offices.said("Secretary") == "nobody: no roster is configured"
 
 
 def test_a_config_that_still_names_the_officers_says_they_are_not_read(caplog) -> None:
@@ -247,3 +331,20 @@ async def test_the_server_status_page_says_who_holds_each_office(authenticated_c
 
     assert "<td>ada</td>" in page
     assert "<td>bea</td>" in page
+
+
+def test_a_missing_roster_is_said_as_the_app_starts(app, monkeypatch, caplog) -> None:
+    monkeypatch.setattr(config.get(), "roster", None)
+
+    with caplog.at_level("WARNING", logger="app.offices"):
+        offices._before()
+
+    assert "nobody holds the Secretary's offices" in caplog.text
+
+
+def test_a_first_reading_not_done_in_time_is_a_failed_one(unread, caplog) -> None:
+    with caplog.at_level("WARNING", logger="app.offices"):
+        offices._timed_out()
+
+    assert offices.stale()
+    assert "not read within" in caplog.text

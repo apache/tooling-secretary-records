@@ -23,20 +23,21 @@ The holders are read, not asked at each check: a check is synchronous, and the r
 read as the app starts serving - waited for, for up to `FIRST_READING_SECONDS`, since the org chart is a public route
 that asks nothing of this service - then every hour, and every minute while the last reading failed or none has
 succeeded (`stale`). A reading that fails keeps what was read last. Until the first succeeds nobody can be said to
-hold an office or not, and a route that needs one answers 503 (`access.require_role`) rather than the 403 of somebody
-who may not. Without a roster (`roster` unset) nobody holds an office, and nothing is read.
+hold an office or not, and a route that needs one answers 503 (`asfauthz`'s `require_role`, by `Holding.unread`) rather
+than the 403 of somebody who may not. Without a roster (`roster` unset) nobody holds an office, and nothing is read.
 """
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
+import html
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Final
 
 import aiohttp
 
-from app import config
+from app import config, readings
 from app.models.role import Role
 
 if TYPE_CHECKING:
@@ -44,9 +45,9 @@ if TYPE_CHECKING:
 
 _LOGGER: Final = logging.getLogger(__name__)
 
-OFFICES: Final[dict[str, Role]] = {"Secretary": Role.SECRETARY, "Assistant Secretary": Role.ASSISTANT_SECRETARY}
-"""The roster's offices by the name it gives them, as the roster's own roles read them, and the role each holder
-holds here."""
+OFFICES: Final = ("Secretary", "Assistant Secretary")
+"""The roster's offices by the name it gives them, as the roster's own roles read them. The holder of either holds
+`Role.SECRETARY` here, as in the other Tooling services."""
 
 VACANT: Final = "notinavail"
 """The uid the roster's record keeps for a seat nobody holds: never a holder."""
@@ -63,12 +64,16 @@ FIRST_READING_SECONDS: Final = 10.0
 minute, and the app serves meanwhile."""
 
 _TIMEOUT: Final = aiohttp.ClientTimeout(total=15)
+_ERROR_BODY_BYTES: Final = 4096
+"""How much of an answer that is not the chart is read: enough to quote, and bounded for `_TITLE`, which scans it."""
+_HTML_PAGE: Final = re.compile(r"\s*<(?:!doctype\s+html|html)\b", re.IGNORECASE)
+_TITLE: Final = re.compile(r"<title\b[^>]*>(.*?)</title\s*>", re.IGNORECASE | re.DOTALL)
 
 
 @dataclasses.dataclass
 class _Read:
-    holders: dict[Role, frozenset[str]] | None = None
-    """The holders of each office, by the role it gives; None until the first reading succeeds."""
+    holders: dict[str, frozenset[str]] | None = None
+    """The holders of each office, by its name; None until the first reading succeeds."""
     failed: bool = False
     """Whether the last reading failed."""
 
@@ -90,41 +95,49 @@ def stale() -> bool:
     return _READ.holders is None or _READ.failed
 
 
-def said(role: Role) -> str:
-    """Who holds the office that gives `role`, in words, for the server status page."""
+def said(office: str) -> str:
+    """Who holds `office`, in words, for the server status page."""
     if config.get().roster is None:
         return "nobody: no roster is configured"
     if _READ.holders is None:
         return "not read from the roster yet"
-    held = ", ".join(sorted(_READ.holders.get(role, ()))) or "nobody, as the roster has it"
+    held = ", ".join(sorted(_READ.holders.get(office, ()))) or "nobody, as the roster has it"
     return f"{held} (the roster's last reading failed)" if _READ.failed else held
 
 
 def roles_of(uid: str) -> frozenset[Role]:
     """The offices `uid` holds, as last read: none until the first reading (`unread`)."""
-    return frozenset(role for role, holders in (_READ.holders or {}).items() if uid in holders)
+    held = any(uid in holders for holders in (_READ.holders or {}).values())
+    return frozenset({Role.SECRETARY}) if held else frozenset()
 
 
-def holders_in(chart: Any) -> dict[Role, frozenset[str]]:
+def holders_in(chart: Any) -> dict[str, frozenset[str]]:
     """The holders of each office the chart names, but the vacancy: every entry of an office's name, as the roster's
     own roles read them. `UnreadError` for an answer that is not the roster's chart, which always has the board."""
     if not isinstance(chart, list):
         raise UnreadError(f"the org chart is not a list: {type(chart).__name__}")
-    found: dict[Role, set[str]] = {}
+    found: dict[str, set[str]] = {}
     board = False
     for entry in chart:
         if not isinstance(entry, dict):
             raise UnreadError(f"an entry of the org chart is not an object: {type(entry).__name__}")
         board = board or entry.get("kind") == "board"
         name = entry.get("name")
-        role = OFFICES.get(name) if isinstance(name, str) else None
+        office = name if name in OFFICES else None
         holder = entry.get("holder")
-        if role is not None and isinstance(holder, str) and holder and holder != VACANT:
-            found.setdefault(role, set()).add(holder)
+        if office is not None and isinstance(holder, str) and holder and holder != VACANT:
+            found.setdefault(office, set()).add(holder)
     if not board:
         # an empty list from a proxy or a stub would otherwise take both offices away until the next hourly reading
         raise UnreadError("the org chart has no board: not the roster's answer")
-    return {role: frozenset(holders) for role, holders in found.items()}
+    return {office: frozenset(holders) for office, holders in found.items()}
+
+
+def _words(text: str) -> str:
+    """What an answer says: the title of an HTML page, which is what a proxy answers while the roster starts, or the
+    answer as it is."""
+    title = _TITLE.search(text) if _HTML_PAGE.match(text) else None
+    return " ".join(html.unescape(title.group(1)).split()) or text if title else text
 
 
 async def _chart(url: str) -> Any:
@@ -134,7 +147,8 @@ async def _chart(url: str) -> Any:
     ):
         if answer.status != 200:
             # 503 before the roster has read its record: it says so in words, which are kept for the log
-            raise UnreadError(f"the roster answered {answer.status}: {(await answer.text())[:200]}")
+            said = (await answer.content.read(_ERROR_BODY_BYTES)).decode("utf-8", errors="replace")
+            raise UnreadError(f"the roster answered {answer.status}: {_words(said)[:200]}")
         return await answer.json(content_type=None)
 
 
@@ -150,46 +164,44 @@ async def refresh() -> None:
     except (aiohttp.ClientError, TimeoutError, ValueError, UnreadError) as error:
         _READ.failed = True
         _LOGGER.warning(
-            "the holders of the Secretary's offices were not read again: %s: %s", type(error).__name__, error
+            "the holders of the Secretary's offices were not read again, %s: %s: %s",
+            readings.then(_READ.holders is not None, STALE_SECONDS),
+            type(error).__name__,
+            error,
         )
 
 
 async def _refresh_guarded() -> None:
-    try:
-        await refresh()
-    except Exception:
-        # one reading that fails as nothing expected does not end the ones after it
-        _LOGGER.exception("the holders of the Secretary's offices could not be read again")
-        _READ.failed = True
+    await readings.guarded(refresh, _failed, "the holders of the Secretary's offices")
+
+
+def _failed() -> None:
+    _READ.failed = True
 
 
 async def read_again_while_serving() -> None:
     """Until cancelled: the holders read again every `STALE_SECONDS` while `stale`, and every `FRESH_SECONDS`
     otherwise."""
-    while True:
-        await asyncio.sleep(STALE_SECONDS if stale() else FRESH_SECONDS)
-        await _refresh_guarded()
+    await readings.again(stale, _refresh_guarded, lambda: STALE_SECONDS, lambda: FRESH_SECONDS)
+
+
+def _before() -> None:
+    if config.get().roster is None:
+        _LOGGER.warning("no roster is configured (roster.url): nobody holds the Secretary's offices")
+
+
+def _timed_out() -> None:
+    _READ.failed = True
+    _LOGGER.warning("the holders of the Secretary's offices were not read within %ss", FIRST_READING_SECONDS)
 
 
 def setup(app: quart.Quart) -> None:
     """Read the holders while the app serves: the first reading as it starts serving, waited for up to
     `FIRST_READING_SECONDS`, and the later ones in the background until it shuts down."""
-    reading: list[asyncio.Task[None]] = []
-
-    @app.before_serving
-    async def start_reading() -> None:
-        if config.get().roster is None:
-            _LOGGER.warning("no roster is configured (roster.url): nobody holds the Secretary's offices")
-        try:
-            await asyncio.wait_for(_refresh_guarded(), FIRST_READING_SECONDS)
-        except TimeoutError:
-            _READ.failed = True
-            _LOGGER.warning("the holders of the Secretary's offices were not read within %ss", FIRST_READING_SECONDS)
-        reading.append(asyncio.ensure_future(read_again_while_serving()))
-
-    @app.after_serving
-    async def stop_reading() -> None:
-        for task in reading:
-            task.cancel()
-        await asyncio.gather(*reading, return_exceptions=True)
-        reading.clear()
+    readings.serve(
+        app,
+        readings.Notes(before=_before, timed_out=_timed_out),
+        first=_refresh_guarded,
+        first_seconds=lambda: FIRST_READING_SECONDS,
+        later=read_again_while_serving,
+    )

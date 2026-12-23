@@ -18,8 +18,8 @@
 """The admin pages: server status and the data browser, for the Admin role alone."""
 
 import quart
+from asfauthz.quart import access as gate
 
-from app import access
 from app.models.role import Role
 
 ADMIN = quart.Blueprint("admin", __name__, template_folder="templates", url_prefix="/admin")
@@ -27,9 +27,9 @@ ADMIN = quart.Blueprint("admin", __name__, template_folder="templates", url_pref
 
 @ADMIN.before_request
 async def check_authorization() -> None:
-    user = await access.user_or_abort()
-    if not user.has_role(Role.ADMIN):
-        quart.abort(403, description=access.role_refusal([Role.ADMIN], "see the admin pages"))
+    reader = await gate.reader_or_abort()
+    if not reader.roles.holds(reader.uid, Role.ADMIN):
+        gate.refuse(reader, [Role.ADMIN], "see the admin pages")
 
 
 from . import routes
